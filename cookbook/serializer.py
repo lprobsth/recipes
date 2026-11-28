@@ -2036,8 +2036,19 @@ class InventoryLocationSerializer(UniqueFieldsMixin, SpacedModelSerializer, Writ
         return super().to_internal_value(data)
 
     def create(self, validated_data):
-        validated_data['created_by'] = self.context['request'].user
-        validated_data['space'] = self.context['request'].space
+        request = self.context['request']
+        validated_data['created_by'] = request.user
+        validated_data['space'] = request.space
+
+        if validated_data.get('household') is None:
+            # fall back to the household of the creating user (InventoryLocation.household is not nullable)
+            user_space = getattr(request, 'user_space', None)
+            if user_space is None or user_space.space_id != request.space.id:
+                user_space = UserSpace.objects.filter(user=request.user, space=request.space).first()
+            if user_space is None or user_space.household is None:
+                raise ValidationError({'household_id': _('Please select a household for this inventory location.')})
+            validated_data['household'] = user_space.household
+
         return super().create(validated_data)
 
     class Meta:
