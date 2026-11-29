@@ -1,0 +1,255 @@
+"""Food availability: "on hand" (flag) and "in stock" (inventory) stay separate, substitutes resolve for both."""
+import json
+
+import pytest
+from django.contrib import auth
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django_scopes import scope, scopes_disabled
+
+from cookbook.helper.food_availability_helper import annotate_availability, get_availability
+from cookbook.models import Food, UserSpace
+from cookbook.tests.factories import (FoodFactory, HouseholdFactory, InventoryEntryFactory, InventoryLocationFactory, RecipeFactory,
+                                      StepFactory)
+from cookbook.tests.other.conftest import _node_pos
+
+FOOD_DETAIL = 'api:food-detail'
+RECIPE_DETAIL = 'api:recipe-detail'
+
+
+@pytest.fixture(autouse=True)
+def _no_scopes():
+    """Factories run outside a space scope; checks re-enter one where needed."""
+    with scopes_disabled():
+        yield
+
+
+@pytest.fixture
+def household(space_1, u1_s1):
+    user = auth.get_user(u1_s1)
+    with scopes_disabled():
+        household = HouseholdFactory(space=space_1)
+        UserSpace.objects.filter(space=space_1, user=user).update(household=household)
+        location = InventoryLocationFactory(space=space_1, household=household, created_by=user)
+    return user, household, location
+
+
+def _stock(food, location, user, amount=1):
+    with scopes_disabled():
+        return InventoryEntryFactory(food=food, inventory_location=location, amount=amount, space=food.space, created_by=user)
+
+
+def _availability(food, user):
+    with scope(space=food.space):
+        user_space = UserSpace.objects.get(space=food.space, user=user)
+        return get_availability(Food.objects.get(pk=food.pk), user_space)
+
+
+def _flags(a):
+    return (a['availability_onhand'], a['availability_in_stock'], a['availability_substitute_onhand'], a['availability_substitute_in_stock'])
+
+
+# ---------------------------------------------------------------- on hand vs. in stock
+
+def test_onhand_only(space_1, household):
+    user, _, _ = household
+    food = FoodFactory(space=space_1, onhand_users=[user])
+    assert _flags(_availability(food, user)) == (True, False, False, False)
+
+
+def test_stock_only_is_not_onhand(space_1, household):
+    user, _, location = household
+    food = FoodFactory(space=space_1)
+    _stock(food, location, user)
+    assert _flags(_availability(food, user)) == (False, True, False, False)
+
+
+def test_zero_stock_is_not_in_stock(space_1, household):
+    user, _, location = household
+    food = FoodFactory(space=space_1)
+    _stock(food, location, user, amount=0)
+    assert _flags(_availability(food, user)) == (False, False, False, False)
+
+
+def test_other_household_stock_not_counted(space_1, household, u2_s1):
+    user, _, _ = household
+    other = auth.get_user(u2_s1)
+    with scopes_disabled():
+        other_location = InventoryLocationFactory(space=space_1, household=HouseholdFactory(space=space_1), created_by=other)
+    food = FoodFactory(space=space_1)
+    _stock(food, other_location, other)
+    assert _flags(_availability(food, user)) == (False, False, False, False)
+
+
+def test_onhand_by_household_member(space_1, household, u2_s1):
+    user, household_obj, _ = household
+    member = auth.get_user(u2_s1)
+    with scopes_disabled():
+        UserSpace.objects.filter(space=space_1, user=member).update(household=household_obj)
+    food = FoodFactory(space=space_1, onhand_users=[member])
+    assert _availability(food, user)['availability_onhand'] is True
+
+
+# ---------------------------------------------------------------- substitute rules
+
+def test_explicit_substitute(space_1, household):
+    user, _, location = household
+    food = FoodFactory(space=space_1)
+    sub_onhand = FoodFactory(space=space_1, onhand_users=[user])
+    sub_stock = FoodFactory(space=space_1)
+    _stock(sub_stock, location, user)
+    with scopes_disabled():
+        food.substitute.add(sub_onhand)
+    assert _flags(_availability(food, user)) == (False, False, True, False)
+    with scopes_disabled():
+        food.substitute.set([sub_stock])
+    assert _flags(_availability(food, user)) == (False, False, False, True)
+
+
+def test_explicit_substitute_one_way_row(space_1, household):
+    """Batch edit writes one-way rows; they are read in the stored direction only."""
+    user, _, _ = household
+    food = FoodFactory(space=space_1)
+    sub = FoodFactory(space=space_1, onhand_users=[user])
+    with scopes_disabled():
+        Food.substitute.through.objects.create(from_food=sub, to_food=food)
+    assert _availability(food, user)['availability_substitute_onhand'] is False
+
+
+def test_children_substitute(space_1, household):
+    user, _, location = household
+    parent = FoodFactory(space=space_1)
+    child = FoodFactory(space=space_1)
+    with scopes_disabled():
+        child.move(parent, _node_pos)
+    _stock(child, location, user)
+    assert _availability(parent, user)['availability_substitute_in_stock'] is False
+    with scopes_disabled():
+        parent = Food.objects.get(pk=parent.pk)
+        parent.substitute_children = True
+        parent.save()
+    assert _flags(_availability(parent, user)) == (False, False, False, True)
+
+
+def test_sibling_substitute_excludes_self(space_1, household):
+    user, _, location = household
+    parent = FoodFactory(space=space_1)
+    food = FoodFactory(space=space_1, substitute_siblings=True, onhand_users=[user])
+    sibling = FoodFactory(space=space_1)
+    with scopes_disabled():
+        food.move(parent, _node_pos)
+        sibling.move(parent, _node_pos)
+    assert _flags(_availability(food, user)) == (True, False, False, False)
+    _stock(sibling, location, user)
+    assert _flags(_availability(food, user)) == (True, False, False, True)
+
+
+def test_root_leaf_has_no_tree_substitutes(space_1, household):
+    """Root foods without children don't use sibling/children rules."""
+    user, _, _ = household
+    food = FoodFactory(space=space_1, substitute_siblings=True, substitute_children=True)
+    FoodFactory(space=space_1, onhand_users=[user])  # another root food
+    assert _availability(food, user)['availability_substitute_onhand'] is False
+
+
+def test_root_with_children_treats_roots_as_siblings(space_1, household):
+    """Known quirk, kept as before: a root food with children sees all other root foods as siblings."""
+    user, _, _ = household
+    food = FoodFactory(space=space_1, substitute_siblings=True)
+    child = FoodFactory(space=space_1)
+    with scopes_disabled():
+        child.move(food, _node_pos)
+    FoodFactory(space=space_1, onhand_users=[user])  # another root food
+    assert _availability(food, user)['availability_substitute_onhand'] is True
+
+
+def test_substitutes_are_not_chained(space_1, household):
+    user, _, _ = household
+    food = FoodFactory(space=space_1)
+    middle = FoodFactory(space=space_1)
+    end = FoodFactory(space=space_1, onhand_users=[user])
+    with scopes_disabled():
+        Food.substitute.through.objects.create(from_food=food, to_food=middle)
+        Food.substitute.through.objects.create(from_food=middle, to_food=end)
+    assert _availability(food, user)['availability_substitute_onhand'] is False
+
+
+def test_no_user_space_is_never_available(space_1, household):
+    user, _, location = household
+    food = FoodFactory(space=space_1, onhand_users=[user])
+    _stock(food, location, user)
+    with scope(space=space_1):
+        assert _flags(get_availability(Food.objects.get(pk=food.pk), None)) == (False, False, False, False)
+
+
+def test_annotation_matches_fallback(space_1, household):
+    user, _, location = household
+    foods = [FoodFactory(space=space_1, onhand_users=[user]), FoodFactory(space=space_1), FoodFactory(space=space_1)]
+    _stock(foods[1], location, user)
+    with scopes_disabled():
+        foods[2].substitute.add(foods[1])
+    with scope(space=space_1):
+        user_space = UserSpace.objects.get(space=space_1, user=user)
+        annotated = {f.pk: _flags(get_availability(f, user_space)) for f in annotate_availability(Food.objects.filter(pk__in=[f.pk for f in foods]), user_space)}
+    assert annotated == {f.pk: _flags(_availability(f, user)) for f in foods}
+
+
+# ---------------------------------------------------------------- API
+
+def test_api_fields_keep_onhand_and_stock_apart(space_1, household, u1_s1):
+    user, _, location = household
+    food = FoodFactory(space=space_1)
+    sub = FoodFactory(space=space_1)
+    _stock(food, location, user)
+    _stock(sub, location, user)
+    with scopes_disabled():
+        food.substitute.add(sub)
+    r = json.loads(u1_s1.get(reverse(FOOD_DETAIL, args=[food.id])).content)
+    assert (r['food_onhand'], r['food_in_stock'], r['substitute_onhand'], r['substitute_in_stock']) == (False, True, False, True)
+
+
+def test_api_patch_onhand_returns_new_value(space_1, household, u1_s1):
+    food = FoodFactory(space=space_1)
+    r = u1_s1.patch(reverse(FOOD_DETAIL, args=[food.id]), {'food_onhand': True}, content_type='application/json')
+    assert r.status_code == 200
+    assert json.loads(r.content)['food_onhand'] is True
+    r = u1_s1.patch(reverse(FOOD_DETAIL, args=[food.id]), {'food_onhand': False}, content_type='application/json')
+    assert json.loads(r.content)['food_onhand'] is False
+
+
+def _recipe_with_ingredients(space, count):
+    with scopes_disabled():
+        recipe = RecipeFactory(space=space, steps__count=0)
+        recipe.steps.add(StepFactory(space=space, ingredients__count=count))
+    return recipe
+
+
+AVAILABILITY_TABLES = ('cookbook_inventoryentry', 'cookbook_food_onhand_users', 'cookbook_food_substitute')
+
+
+def _recipe_detail_queries(client, recipe):
+    """Number of queries touching availability tables (other per-ingredient queries, e.g. shopping lists, are not ours)."""
+    with CaptureQueriesContext(connection) as ctx:
+        r = client.get(reverse(RECIPE_DETAIL, args=[recipe.id]))
+    assert r.status_code == 200
+    count = sum(1 for q in ctx.captured_queries if any(t in q['sql'] for t in AVAILABILITY_TABLES))
+    return count, json.loads(r.content)
+
+
+def test_recipe_detail_availability_without_per_ingredient_queries(space_1, household, u1_s1):
+    user, _, location = household
+    small = _recipe_with_ingredients(space_1, 2)
+    large = _recipe_with_ingredients(space_1, 8)
+    with scopes_disabled():
+        foods = list(Food.objects.filter(ingredient__step__recipe=large))
+    foods[0].onhand_users.add(user)
+    _stock(foods[1], location, user)
+
+    small_count, _ = _recipe_detail_queries(u1_s1, small)
+    large_count, data = _recipe_detail_queries(u1_s1, large)
+    assert large_count == small_count
+
+    by_id = {i['food']['id']: i['food'] for s in data['steps'] for i in s['ingredients']}
+    assert (by_id[foods[0].id]['food_onhand'], by_id[foods[0].id]['food_in_stock']) == (True, False)
+    assert (by_id[foods[1].id]['food_onhand'], by_id[foods[1].id]['food_in_stock']) == (False, True)

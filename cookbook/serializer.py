@@ -28,6 +28,7 @@ from rest_framework.status import HTTP_403_FORBIDDEN
 from cookbook.helper.CustomStorageClass import CachedS3Boto3Storage
 from cookbook.helper.HelperFunctions import str2bool
 from cookbook.helper.ai_helper import get_monthly_token_usage
+from cookbook.helper.food_availability_helper import clear_availability, get_availability
 from cookbook.helper.image_processing import is_file_type_allowed
 from cookbook.helper.permission_helper import above_space_limit, create_space_for_user, get_household_user_ids, CustomRecipePermission, has_meal_plan_permission, \
     has_recipe_permission, has_group_permission
@@ -235,12 +236,8 @@ class CustomOnHandField(serializers.Field):
         try:
             if not self.context["request"].user.is_authenticated:
                 return []
-            try:
-                shared_users = get_household_user_ids(self.context["request"].user_space)
-            except AttributeError:  # Anonymous users (using share links) don't have shared users
-                shared_users = []
-            return obj.onhand_users.filter(id__in=shared_users).exists()
-        except AttributeError:
+            return get_availability(obj, getattr(self.context["request"], 'user_space', None))['availability_onhand']
+        except (AttributeError, KeyError):
             return []
 
     def to_internal_value(self, data):
@@ -1054,6 +1051,8 @@ class FoodSerializer(UniqueFieldsMixin, WritableNestedModelSerializer, ExtendedR
     child_inherit_fields = FoodInheritFieldSerializer(many=True, allow_null=True, required=False)
     food_onhand = CustomOnHandField(required=False, allow_null=True)
     substitute_onhand = serializers.SerializerMethodField('get_substitute_onhand')
+    food_in_stock = serializers.SerializerMethodField('get_food_in_stock')
+    substitute_in_stock = serializers.SerializerMethodField('get_substitute_in_stock')
     substitute = FoodSimpleSerializer(many=True, allow_null=True, required=False)
     parent = IntegerField(read_only=True)
     shopping_lists = ShoppingListSerializer(many=True, required=False)
@@ -1064,23 +1063,29 @@ class FoodSerializer(UniqueFieldsMixin, WritableNestedModelSerializer, ExtendedR
     recipe_filter = 'steps__ingredients__food'
     images = ['recipe__image']
 
-    @extend_schema_field(bool)
-    def get_substitute_onhand(self, obj):
+    def _availability(self, obj, field):
         try:
             if not self.context["request"].user.is_authenticated:
-                return []
-            try:
-                shared_users = get_household_user_ids(self.context["request"].user_space)
-            except AttributeError:  # Anonymous users (using share links) don't have shared users
-                shared_users = []
-            filter = Q(id__in=obj.substitute.all())
-            if obj.substitute_siblings:
-                filter |= Q(path__startswith=obj.path[:Food.steplen * (obj.depth - 1)], depth=obj.depth)
-            if obj.substitute_children:
-                filter |= Q(path__startswith=obj.path, depth__gt=obj.depth)
-            return Food.objects.filter(filter).filter(onhand_users__id__in=shared_users).exists()
-        except AttributeError:
-            return []
+                return None
+            return get_availability(obj, getattr(self.context["request"], 'user_space', None))[field]
+        except (AttributeError, KeyError):
+            return None
+
+    @extend_schema_field(bool)
+    def get_substitute_onhand(self, obj):
+        """A substitute is marked on hand (flag only, stock is not counted)."""
+        value = self._availability(obj, 'availability_substitute_onhand')
+        return [] if value is None else value
+
+    @extend_schema_field(bool)
+    def get_food_in_stock(self, obj):
+        """The household has an amount > 0 of this food in its inventory."""
+        return bool(self._availability(obj, 'availability_in_stock'))
+
+    @extend_schema_field(bool)
+    def get_substitute_in_stock(self, obj):
+        """The household has an amount > 0 of a substitute in its inventory."""
+        return bool(self._availability(obj, 'availability_substitute_in_stock'))
 
     def create(self, validated_data):
         name = validated_data['name'].strip()
@@ -1132,6 +1137,7 @@ class FoodSerializer(UniqueFieldsMixin, WritableNestedModelSerializer, ExtendedR
                 obj.properties.add(Property.objects.create(property_type_id=p['property_type']['id'],
                                                            property_amount=p['property_amount'], space=space))
 
+        clear_availability(obj)
         return obj
 
     def update(self, instance, validated_data):
@@ -1159,6 +1165,7 @@ class FoodSerializer(UniqueFieldsMixin, WritableNestedModelSerializer, ExtendedR
 
         # update before resetting inheritance
         saved_instance = super(FoodSerializer, self).update(instance, validated_data)
+        clear_availability(saved_instance)
         if reset_inherit and (r := self.context.get('request', None)):
             Food.reset_inheritance(food=saved_instance, space=r.space)
         return saved_instance
@@ -1168,7 +1175,8 @@ class FoodSerializer(UniqueFieldsMixin, WritableNestedModelSerializer, ExtendedR
         fields = (
             'id', 'name', 'plural_name', 'description', 'shopping', 'recipe', 'url', 'properties', 'properties_food_amount', 'properties_food_unit', 'fdc_id',
             'food_onhand', 'supermarket_category', 'image', 'parent', 'numchild', 'numrecipe', 'inherit_fields', 'full_name', 'ignore_shopping',
-            'substitute', 'substitute_siblings', 'substitute_children', 'substitute_onhand', 'child_inherit_fields', 'open_data_slug', 'shopping_lists',
+            'substitute', 'substitute_siblings', 'substitute_children', 'substitute_onhand', 'food_in_stock', 'substitute_in_stock',
+            'child_inherit_fields', 'open_data_slug', 'shopping_lists',
         )
         read_only_fields = ('id', 'numchild', 'parent', 'image', 'numrecipe')
 

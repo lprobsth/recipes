@@ -375,17 +375,13 @@ class RecipeQuerySet(models.QuerySet):
     # ------------------------------------------------------------------ #
 
     def cookable(self, household, shopping_users, missing=0):
-        from cookbook.helper.food_availability_helper import (
-            _is_available, _substitute_available,
-            children_substitute_filter, sibling_substitute_filter,
-        )
+        from cookbook.helper.food_availability_helper import in_stock_q, onhand_q, substitute_available_q
         from cookbook.models import Food, Recipe
 
-        available = _is_available(household, shopping_users)
+        # "make now" is a rough filter, so on hand and stock > 0 both count as available
+        available = Food.objects.filter(onhand_q(shopping_users) | in_stock_q(household))
         ignorable = Q(ignore_shopping=True, recipe__isnull=True)
-        resolved = Food.objects.filter(available | _substitute_available(household, shopping_users) | ignorable)
-        children_resolved = children_substitute_filter(household, shopping_users)
-        siblings_resolved = sibling_substitute_filter(household, shopping_users)
+        resolved = Food.objects.filter(Q(pk__in=available) | ignorable | substitute_available_q(available))
 
         # Count foods that are needed but not resolved through any path
         makenow_recipes = Recipe.objects.annotate(
@@ -394,8 +390,6 @@ class RecipeQuerySet(models.QuerySet):
                 filter=(
                     Q(steps__ingredients__food__isnull=False)
                     & ~Q(steps__ingredients__food__in=resolved)
-                    & ~Q(steps__ingredients__food__in=children_resolved)
-                    & ~Q(steps__ingredients__food__in=siblings_resolved)
                 ),
                 distinct=True,
             ),

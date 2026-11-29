@@ -1,58 +1,95 @@
-from django.db.models import Exists, OuterRef, Q
+"""Food availability for a household: "on hand", "in stock" and substitutes.
+
+Two kinds of availability are kept apart:
+
+- **on hand** (``Food.onhand_users``): the food is always there, no amount is tracked.
+- **in stock** (``InventoryEntry``): the household has an amount > 0 of the food in one of its inventory locations.
+
+Substitute rules are read from the needed food ("who may replace me?"), see ``substitute_available_q``.
+"""
+from django.db.models import BooleanField, Case, Exists, OuterRef, Q, Value, When
 from django.db.models.functions import Substr
 
+from cookbook.helper.permission_helper import get_household_user_ids
 from cookbook.models import Food
 
 
-def _is_available(household, shopping_users):
-    q = Q(onhand_users__in=shopping_users)
-    if household is not None:
-        q = q | Q(
-            inventoryentry__amount__gt=0,
-            inventoryentry__inventory_location__household=household,
-        )
-    return q
+def onhand_q(shopping_users):
+    """Food is marked on hand by one of ``shopping_users``."""
+    return Q(onhand_users__in=shopping_users)
 
 
-def _substitute_available(household, shopping_users):
-    q = Q(substitute__onhand_users__in=shopping_users)
-    if household is not None:
-        q = q | Q(
-            substitute__inventoryentry__amount__gt=0,
-            substitute__inventoryentry__inventory_location__household=household,
-        )
-    return q
+def in_stock_q(household):
+    """Food has an amount > 0 in one of the household's inventory locations (never true without a household)."""
+    if household is None:
+        return Q(pk__in=[])
+    return Q(inventoryentry__amount__gt=0, inventoryentry__inventory_location__household=household)
 
 
-def _tree_substitute_filter(household, shopping_users, *, tree_field, tree_q):
-    available = _is_available(household, shopping_users)
-    ignorable = Q(ignore_shopping=True, recipe__isnull=True)
-    related_available = Food.objects.filter(tree_q).filter(available)
-    return (
-        Food.objects.exclude(
-            available | _substitute_available(household, shopping_users) | ignorable
-        )
-        .exclude(depth=1, numchild=0)
-        .filter(**{tree_field: True})
-        .annotate(has_available_relative=Exists(related_available))
-        .filter(has_available_relative=True)
-    )
+def substitute_available_q(available):
+    """Q for foods that have at least one substitute contained in ``available`` (a Food queryset).
 
+    Candidates for food X:
+    - explicit ``X.substitute`` rows, in the direction they are stored
+    - all descendants of X if ``X.substitute_children``
+    - all other foods with the same parent if ``X.substitute_siblings``
 
-def children_substitute_filter(household, shopping_users):
-    return _tree_substitute_filter(
-        household, shopping_users,
-        tree_field='substitute_children',
-        tree_q=Q(path__startswith=OuterRef('path'), depth__gt=OuterRef('depth')),
-    )
-
-
-def sibling_substitute_filter(household, shopping_users):
-    return _tree_substitute_filter(
-        household, shopping_users,
-        tree_field='substitute_siblings',
-        tree_q=Q(
+    Tree rules are not used for root foods without children. Root foods with children treat all other root
+    foods as siblings. Substitutes are not chained: a candidate must itself be in ``available``.
+    """
+    explicit = Exists(Food.substitute.through.objects.filter(from_food=OuterRef('pk'), to_food__in=available))
+    children = Exists(available.filter(path__startswith=OuterRef('path'), depth__gt=OuterRef('depth')))
+    siblings = Exists(
+        available.filter(
             path__startswith=Substr(OuterRef('path'), 1, Food.steplen * (OuterRef('depth') - 1)),
             depth=OuterRef('depth'),
-        ),
+        ).exclude(pk=OuterRef('pk'))
     )
+    uses_tree = ~Q(depth=1, numchild=0)
+    return (
+        Q(explicit)
+        | (uses_tree & Q(substitute_children=True) & Q(children))
+        | (uses_tree & Q(substitute_siblings=True) & Q(siblings))
+    )
+
+
+AVAILABILITY_FIELDS = ('availability_onhand', 'availability_in_stock', 'availability_substitute_onhand', 'availability_substitute_in_stock')
+
+
+def _as_bool(q):
+    return Case(When(q, then=Value(True)), default=Value(False), output_field=BooleanField())
+
+
+def annotate_availability(queryset, user_space):
+    """Annotate a Food queryset with the four ``AVAILABILITY_FIELDS`` for the household of ``user_space``.
+
+    Without a user space (e.g. share links) every field is False.
+    """
+    shopping_users = get_household_user_ids(user_space)
+    if not shopping_users:
+        return queryset.annotate(**{f: Value(False, output_field=BooleanField()) for f in AVAILABILITY_FIELDS})
+
+    household = getattr(user_space, 'household', None)
+    onhand = Food.objects.filter(onhand_q(shopping_users))
+    in_stock = Food.objects.filter(in_stock_q(household))
+    return queryset.annotate(
+        availability_onhand=Exists(onhand.filter(pk=OuterRef('pk'))),
+        availability_in_stock=Exists(in_stock.filter(pk=OuterRef('pk'))),
+        availability_substitute_onhand=_as_bool(substitute_available_q(onhand)),
+        availability_substitute_in_stock=_as_bool(substitute_available_q(in_stock)),
+    )
+
+
+def get_availability(food, user_space):
+    """Availability of a single food as a dict. Uses annotations when present, otherwise one query (cached on the object)."""
+    if not all(hasattr(food, f) for f in AVAILABILITY_FIELDS):
+        values = annotate_availability(Food.objects.filter(pk=food.pk), user_space).values(*AVAILABILITY_FIELDS).first() or {}
+        for f in AVAILABILITY_FIELDS:
+            setattr(food, f, bool(values.get(f, False)))
+    return {f: getattr(food, f) for f in AVAILABILITY_FIELDS}
+
+
+def clear_availability(food):
+    """Drop cached availability values, e.g. after ``onhand_users`` or substitutes changed."""
+    for f in AVAILABILITY_FIELDS:
+        food.__dict__.pop(f, None)

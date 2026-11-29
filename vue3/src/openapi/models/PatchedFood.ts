@@ -231,11 +231,23 @@ export interface PatchedFood {
      */
     substituteChildren?: boolean;
     /**
-     * 
+     * A substitute is marked on hand (flag only, stock is not counted).
      * @type {boolean}
      * @memberof PatchedFood
      */
     readonly substituteOnhand?: boolean;
+    /**
+     * The household has an amount > 0 of this food in its inventory.
+     * @type {boolean}
+     * @memberof PatchedFood
+     */
+    readonly foodInStock?: boolean;
+    /**
+     * The household has an amount > 0 of a substitute in its inventory.
+     * @type {boolean}
+     * @memberof PatchedFood
+     */
+    readonly substituteInStock?: boolean;
     /**
      * 
      * @type {Array<FoodInheritField>}
@@ -295,6 +307,8 @@ export function PatchedFoodFromJSONTyped(json: any, ignoreDiscriminator: boolean
         'substituteSiblings': json['substitute_siblings'] == null ? undefined : json['substitute_siblings'],
         'substituteChildren': json['substitute_children'] == null ? undefined : json['substitute_children'],
         'substituteOnhand': json['substitute_onhand'] == null ? undefined : json['substitute_onhand'],
+        'foodInStock': json['food_in_stock'] == null ? undefined : json['food_in_stock'],
+        'substituteInStock': json['substitute_in_stock'] == null ? undefined : json['substitute_in_stock'],
         'childInheritFields': json['child_inherit_fields'] == null ? undefined : ((json['child_inherit_fields'] as Array<any>).map(FoodInheritFieldFromJSON)),
         'openDataSlug': json['open_data_slug'] == null ? undefined : json['open_data_slug'],
         'shoppingLists': json['shopping_lists'] == null ? undefined : ((json['shopping_lists'] as Array<any>).map(ShoppingListFromJSON)),
@@ -305,7 +319,7 @@ export function PatchedFoodToJSON(json: any): PatchedFood {
     return PatchedFoodToJSONTyped(json, false);
 }
 
-export function PatchedFoodToJSONTyped(value?: Omit<PatchedFood, 'shopping'|'parent'|'numchild'|'full_name'|'substitute_onhand'> | null, ignoreDiscriminator: boolean = false): any {
+export function PatchedFoodToJSONTyped(value?: Omit<PatchedFood, 'shopping'|'parent'|'numchild'|'full_name'|'substitute_onhand'|'food_in_stock'|'substitute_in_stock'> | null, ignoreDiscriminator: boolean = false): any {
     if (value == null) {
         return value;
     }

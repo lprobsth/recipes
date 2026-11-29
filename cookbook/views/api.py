@@ -71,6 +71,7 @@ from cookbook.forms import ImportForm, ImportExportBase
 from cookbook.helper import recipe_url_import as helper
 from cookbook.helper.HelperFunctions import str2bool, safe_request
 from cookbook.helper.ai_helper import can_perform_ai_request, AiCallbackHandler, build_ai_request, strip_json_fences
+from cookbook.helper.food_availability_helper import annotate_availability
 from cookbook.helper.batch_edit_helper import add_to_relation, remove_from_relation, remove_all_from_relation, set_relation
 from cookbook.helper.image_processing import handle_image
 from cookbook.helper.ingredient_parser import IngredientParser
@@ -1091,6 +1092,7 @@ class FoodViewSet(LoggingMixin, TreeMixin, DeleteRelationMixing):
         else:
             qs = qs.annotate(shopping_status=Value(False, output_field=BooleanField()))
 
+        qs = annotate_availability(qs, getattr(self.request, 'user_space', None))
         return qs \
             .prefetch_related('onhand_users', 'inherit_fields', 'child_inherit_fields', 'substitute') \
             .select_related('recipe', 'supermarket_category')
@@ -1662,7 +1664,8 @@ class IngredientViewSet(LoggingMixin, viewsets.ModelViewSet):
     def get_queryset(self):
         # Use Prefetch with select_related for UnitConversion ForeignKeys to avoid N+1 queries
         unit_conversion_qs = UnitConversion.objects.select_related('base_unit', 'converted_unit', 'food')
-        queryset = self.queryset.prefetch_related('food',
+        food_qs = annotate_availability(Food.objects.all(), getattr(self.request, 'user_space', None))
+        queryset = self.queryset.prefetch_related(Prefetch('food', queryset=food_qs),
                                                   'food__properties',
                                                   'food__properties__property_type',
                                                   'food__inherit_fields',
@@ -1684,7 +1687,7 @@ class IngredientViewSet(LoggingMixin, viewsets.ModelViewSet):
         if unit and re.match(r'^(\d)+$', unit):
             queryset = queryset.filter(unit_id=unit)
 
-        return queryset.select_related('food', 'unit')
+        return queryset.select_related('unit')  # food comes from the annotated prefetch
 
 
 @extend_schema_view(list=extend_schema(parameters=[
@@ -1806,7 +1809,8 @@ class RecipeViewSet(LoggingMixin, viewsets.ModelViewSet, DeleteRelationMixing):
                                                                     'steps__ingredients',
                                                                     'steps__ingredients__step_set',
                                                                     'steps__ingredients__step_set__recipe_set',
-                                                                    'steps__ingredients__food',
+                                                                    Prefetch('steps__ingredients__food', queryset=annotate_availability(
+                                                                        Food.objects.all(), getattr(self.request, 'user_space', None))),
                                                                     'steps__ingredients__food__properties',
                                                                     'steps__ingredients__food__properties__property_type',
                                                                     'steps__ingredients__food__inherit_fields',
