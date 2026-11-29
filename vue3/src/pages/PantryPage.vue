@@ -93,6 +93,7 @@ import {ingredientToString} from "@/utils/model_utils.ts";
 import {ApiApi, ApiInventoryEntryListRequest, Food, Ingredient, InventoryEntry, InventoryLocation} from "@/openapi";
 import {onMounted, PropType, ref, watch} from "vue";
 import {useI18n} from "vue-i18n";
+import {useRoute} from "vue-router";
 import InventoryEntryLogDialog from "@/components/dialogs/InventoryEntryLogDialog.vue";
 import {VDataTableUpdateOptions} from "@/vuetify.ts";
 import {ErrorMessageType, useMessageStore} from "@/stores/MessageStore.ts";
@@ -128,6 +129,19 @@ const bookingEntry = ref<InventoryEntry | null>(null)
 
 const food = ref<Food | undefined>(undefined)
 const inventoryLocation = ref<InventoryLocation | undefined>(undefined)
+
+// ?food=<id> preselects the food filter (e.g. link from the food editor)
+const route = useRoute()
+onMounted(() => {
+    const foodId = Number(route.query.food)
+    if (foodId > 0) {
+        new ApiApi().apiFoodRetrieve({id: foodId}).then(f => {
+            food.value = f
+        }).catch((err: any) => {
+            useMessageStore().addError(ErrorMessageType.FETCH_ERROR, err)
+        })
+    }
+})
 
 watch(food, () => {
     loadItems({page: 1, itemsPerPage: pageSize.value})

@@ -93,3 +93,37 @@ def clear_availability(food):
     """Drop cached availability values, e.g. after ``onhand_users`` or substitutes changed."""
     for f in AVAILABILITY_FIELDS:
         food.__dict__.pop(f, None)
+
+
+SUBSTITUTE_RULES = ('explicit', 'children', 'siblings')
+
+
+def _uses_tree(food):
+    return not (food.depth == 1 and food.numchild == 0)
+
+
+def _sibling_prefix(food):
+    return food.path[:Food.steplen * (food.depth - 1)]
+
+
+def substitute_candidates_q(food):
+    """Q for the foods that may replace ``food``; the same rules as ``substitute_available_q``, for a single food."""
+    q = Q(pk__in=Food.substitute.through.objects.filter(from_food=food).values('to_food'))
+    if _uses_tree(food) and food.substitute_children:
+        q |= Q(path__startswith=food.path, depth__gt=food.depth)
+    if _uses_tree(food) and food.substitute_siblings:
+        q |= Q(path__startswith=_sibling_prefix(food), depth=food.depth) & ~Q(pk=food.pk)
+    return q
+
+
+def substitute_rules(food, candidate, explicit_ids):
+    """Which rules make ``candidate`` a substitute for ``food`` (subset of ``SUBSTITUTE_RULES``)."""
+    rules = []
+    if candidate.pk in explicit_ids:
+        rules.append('explicit')
+    if _uses_tree(food) and food.substitute_children and candidate.path.startswith(food.path) and candidate.depth > food.depth:
+        rules.append('children')
+    if (_uses_tree(food) and food.substitute_siblings and candidate.pk != food.pk
+            and candidate.path.startswith(_sibling_prefix(food)) and candidate.depth == food.depth):
+        rules.append('siblings')
+    return rules

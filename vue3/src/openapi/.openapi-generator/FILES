@@ -34,11 +34,13 @@ models/ExportRequest.ts
 models/FdcQuery.ts
 models/FdcQueryFoods.ts
 models/Food.ts
+models/FoodAvailability.ts
 models/FoodBatchUpdate.ts
 models/FoodInheritField.ts
 models/FoodShopping.ts
 models/FoodShoppingUpdate.ts
 models/FoodSimple.ts
+models/FoodSubstitute.ts
 models/GenericModelReference.ts
 models/Group.ts
 models/Household.ts
@@ -200,6 +202,7 @@ models/RecipeImport.ts
 models/RecipeOverview.ts
 models/RecipeShoppingUpdate.ts
 models/RecipeSimple.ts
+models/RulesEnum.ts
 models/SearchEnum.ts
 models/SearchFields.ts
 models/SearchPreference.ts

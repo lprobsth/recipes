@@ -1,4 +1,4 @@
-import {Food, Ingredient, Recipe, Unit} from "@/openapi";
+import {ApiApi, Food, FoodAvailability, Ingredient, Recipe, Unit} from "@/openapi";
 
 /**
  * Returns true if the amount should be treated as singular (exactly 1).
@@ -101,7 +101,7 @@ export function getRecipeIngredients(recipe: Recipe, t: any, options: { showStep
     return ingredients
 }
 
-export type FoodAvailability = 'onhand' | 'substitute_onhand' | 'in_stock' | 'substitute_in_stock'
+export type FoodAvailabilityState = 'onhand' | 'substitute_onhand' | 'in_stock' | 'substitute_in_stock'
 
 /**
  * Whether the household has a food, first match wins:
@@ -110,7 +110,7 @@ export type FoodAvailability = 'onhand' | 'substitute_onhand' | 'in_stock' | 'su
  * Foods set to "ignore shopping" return null.
  * @param food food to check
  */
-export function foodAvailability(food: Food | null | undefined): FoodAvailability | null {
+export function foodAvailability(food: Food | null | undefined): FoodAvailabilityState | null {
     if (!food || food.ignoreShopping) {
         return null
     }
@@ -128,4 +128,24 @@ export function foodAvailability(food: Food | null | undefined): FoodAvailabilit
         return 'substitute_in_stock'
     }
     return null
+}
+
+const FOOD_AVAILABILITY_CACHE_MS = 60 * 1000
+const foodAvailabilityCache = new Map<number, { time: number, request: Promise<FoodAvailability> }>()
+
+/**
+ * Loads the availability of a food including its resolved substitutes (GET /api/food/{id}/availability/).
+ * Results are cached for a minute, so tooltips don't request the same food over and over.
+ * @param foodId food to load
+ * @param force skip the cache, e.g. after the food was saved
+ */
+export function loadFoodAvailability(foodId: number, force: boolean = false): Promise<FoodAvailability> {
+    const cached = foodAvailabilityCache.get(foodId)
+    if (!force && cached && Date.now() - cached.time < FOOD_AVAILABILITY_CACHE_MS) {
+        return cached.request
+    }
+    const request = new ApiApi().apiFoodAvailabilityRetrieve({id: foodId})
+    request.catch(() => foodAvailabilityCache.delete(foodId))
+    foodAvailabilityCache.set(foodId, {time: Date.now(), request: request})
+    return request
 }

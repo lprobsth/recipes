@@ -1037,6 +1037,25 @@ class RecipeFlatSerializer(WritableNestedModelSerializer):
         read_only_fields = ('id', 'name', 'image')
 
 
+class FoodSubstituteSerializer(serializers.Serializer):
+    """A food that may replace another food, and whether the household has it."""
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    plural_name = serializers.CharField(allow_null=True)
+    rules = serializers.ListField(child=serializers.ChoiceField(choices=['explicit', 'children', 'siblings']),
+                                  help_text='why this food is a substitute: listed explicitly, child, or sibling')
+    onhand = serializers.BooleanField()
+    in_stock = serializers.BooleanField()
+
+
+class FoodAvailabilitySerializer(serializers.Serializer):
+    """Availability of a food for the household of the requesting user, including its resolved substitutes."""
+    onhand = serializers.BooleanField()
+    in_stock = serializers.BooleanField()
+    in_stock_entries = serializers.IntegerField(help_text='number of inventory entries with an amount > 0 in the household')
+    substitutes = FoodSubstituteSerializer(many=True)
+
+
 class FoodSimpleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Food

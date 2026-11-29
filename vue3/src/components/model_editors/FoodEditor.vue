@@ -128,6 +128,7 @@
                         <v-checkbox :label="$t('Ignore_Shopping')" :hint="$t('ignore_shopping_help')" v-model="editingObj.ignoreShopping" persistent-hint></v-checkbox>
                         <v-divider class="mt-2 mb-2"></v-divider>
                         <v-model-select model="Food" v-model="editingObj.substitute" :label="$t('Substitutes')" :hint="$t('substitute_help')" multiple chips></v-model-select>
+                        <food-substitutes-preview v-if="isUpdate() && editingObj.id" :food-id="editingObj.id" :unsaved-changes="editingObjChanged" class="mt-3 mb-3"></food-substitutes-preview>
 
                         <!-- TODO re-add reset inheritance button/api call /function (previously annotated field on food -->
                         <v-text-field :label="$t('Open_Data_Slug')" :hint="$t('open_data_help_text')" persistent-hint v-model="editingObj.openDataSlug" disabled></v-text-field>
@@ -160,6 +161,7 @@ import {openFdcPage} from "@/utils/fdc.ts";
 import {DateTime} from "luxon";
 import HierarchyEditor from "@/components/inputs/HierarchyEditor.vue";
 import VModelSelect from "@/components/inputs/VModelSelect.vue";
+import FoodSubstitutesPreview from "@/components/display/FoodSubstitutesPreview.vue";
 
 
 const props = defineProps({

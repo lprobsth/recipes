@@ -71,7 +71,7 @@ from cookbook.forms import ImportForm, ImportExportBase
 from cookbook.helper import recipe_url_import as helper
 from cookbook.helper.HelperFunctions import str2bool, safe_request
 from cookbook.helper.ai_helper import can_perform_ai_request, AiCallbackHandler, build_ai_request, strip_json_fences
-from cookbook.helper.food_availability_helper import annotate_availability
+from cookbook.helper.food_availability_helper import annotate_availability, get_availability, substitute_candidates_q, substitute_rules
 from cookbook.helper.batch_edit_helper import add_to_relation, remove_from_relation, remove_all_from_relation, set_relation
 from cookbook.helper.image_processing import handle_image
 from cookbook.helper.ingredient_parser import IngredientParser
@@ -103,7 +103,7 @@ from cookbook.serializer import (AccessTokenSerializer, AutomationSerializer, Au
                                  BookmarkletImportListSerializer, BookmarkletImportSerializer,
                                  CookLogSerializer, CustomFilterSerializer,
                                  ExportLogSerializer, FoodInheritFieldSerializer, FoodSerializer,
-                                 FoodShoppingUpdateSerializer, FoodSimpleSerializer, GroupSerializer,
+                                 FoodAvailabilitySerializer, FoodShoppingUpdateSerializer, FoodSimpleSerializer, GroupSerializer,
                                  ImportLogSerializer, IngredientSerializer, IngredientSimpleSerializer,
                                  InviteLinkSerializer, KeywordSerializer, MealPlanSerializer, MealTypeSerializer,
                                  PropertySerializer, PropertyTypeSerializer,
@@ -1105,6 +1105,32 @@ class FoodViewSet(LoggingMixin, TreeMixin, DeleteRelationMixing):
         if self.request and self.request.query_params.get('simple', False):
             return FoodSimpleSerializer
         return self.serializer_class
+
+    @extend_schema(responses=FoodAvailabilitySerializer)
+    @decorators.action(detail=True, methods=['GET'], serializer_class=FoodAvailabilitySerializer)
+    def availability(self, request, pk):
+        """Whether the household has this food (on hand / in stock) and which foods may replace it."""
+        food = self.get_object()
+        user_space = getattr(request, 'user_space', None)
+        own = get_availability(food, user_space)
+
+        household = getattr(user_space, 'household', None)
+        in_stock_entries = 0
+        if household is not None:
+            in_stock_entries = InventoryEntry.objects.filter(food=food, amount__gt=0, inventory_location__household=household, space=request.space).count()
+
+        explicit_ids = set(Food.substitute.through.objects.filter(from_food=food).values_list('to_food_id', flat=True))
+        candidates = annotate_availability(Food.objects.filter(substitute_candidates_q(food)), user_space).order_by('name')
+        substitutes = [{
+            'id': c.id, 'name': c.name, 'plural_name': c.plural_name,
+            'rules': substitute_rules(food, c, explicit_ids),
+            'onhand': c.availability_onhand, 'in_stock': c.availability_in_stock,
+        } for c in candidates]
+
+        return Response(FoodAvailabilitySerializer({
+            'onhand': own['availability_onhand'], 'in_stock': own['availability_in_stock'],
+            'in_stock_entries': in_stock_entries, 'substitutes': substitutes,
+        }).data)
 
     # TODO I could not find any usage of this and it causes schema generation issues, so commenting it for now
     # this is used on the Shopping Badge

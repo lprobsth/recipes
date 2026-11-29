@@ -35,6 +35,7 @@ import type {
   FdcQuery,
   Food,
   FoodBatchUpdate,
+  FoodAvailability,
   FoodInheritField,
   FoodShoppingUpdate,
   Group,
@@ -254,6 +255,8 @@ import {
     FoodToJSON,
     FoodBatchUpdateFromJSON,
     FoodBatchUpdateToJSON,
+    FoodAvailabilityFromJSON,
+    FoodAvailabilityToJSON,
     FoodInheritFieldFromJSON,
     FoodInheritFieldToJSON,
     FoodShoppingUpdateFromJSON,
@@ -1298,6 +1301,10 @@ export interface ApiFoodDestroyRequest {
 export interface ApiFoodFdcCreateRequest {
     id: number;
     food: Omit<Food, 'shopping'|'parent'|'numchild'|'fullName'|'substituteOnhand'>;
+}
+
+export interface ApiFoodAvailabilityRetrieveRequest {
+    id: number;
 }
 
 export interface ApiFoodInheritFieldRetrieveRequest {
@@ -8982,6 +8989,47 @@ export class ApiApi extends runtime.BaseAPI {
      */
     async apiFoodAipropertiesCreate(requestParameters: ApiFoodAipropertiesCreateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Food> {
         const response = await this.apiFoodAipropertiesCreateRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Whether the household has this food (on hand / in stock) and which foods may replace it.
+     */
+    async apiFoodAvailabilityRetrieveRaw(requestParameters: ApiFoodAvailabilityRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<FoodAvailability>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling apiFoodAvailabilityRetrieve().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // ApiKeyAuth authentication
+        }
+
+
+        let urlPath = `/api/food/{id}/availability/`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => FoodAvailabilityFromJSON(jsonValue));
+    }
+
+    /**
+     * Whether the household has this food (on hand / in stock) and which foods may replace it.
+     */
+    async apiFoodAvailabilityRetrieve(requestParameters: ApiFoodAvailabilityRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<FoodAvailability> {
+        const response = await this.apiFoodAvailabilityRetrieveRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

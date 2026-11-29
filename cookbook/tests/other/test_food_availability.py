@@ -280,3 +280,67 @@ def test_auto_exclude_skips_onhand_and_substitute_onhand_but_not_stock(space_1, 
 
     assert _shopping_food_ids(recipe, user, space_1, exclude_onhand=True) == {in_stock.id, sub_in_stock.id, missing.id}
     assert _shopping_food_ids(recipe, user, space_1, exclude_onhand=False) == {f.id for f in foods}
+
+
+# ---------------------------------------------------------------- per-food candidates + availability endpoint
+
+AVAILABILITY_URL = 'api:food-availability'
+
+
+@pytest.fixture
+def food_tree(space_1):
+    """root -> (a, b, c), a -> (a1); x and leaf are root foods without children. Every rule is switched on somewhere."""
+    root = FoodFactory(space=space_1, substitute_children=True, substitute_siblings=True)
+    a = FoodFactory(space=space_1, substitute_siblings=True, substitute_children=True)
+    b = FoodFactory(space=space_1)
+    c = FoodFactory(space=space_1, substitute_siblings=True)
+    a1 = FoodFactory(space=space_1, substitute_siblings=True)
+    x = FoodFactory(space=space_1)
+    leaf = FoodFactory(space=space_1, substitute_siblings=True, substitute_children=True)
+    for child, parent in ((a, root), (b, root), (c, root), (a1, a)):
+        # reload both: earlier moves change tree paths that the in-memory objects don't know about
+        Food.objects.get(pk=child.pk).move(Food.objects.get(pk=parent.pk), _node_pos)
+    foods = {f.name: Food.objects.get(pk=f.pk) for f in (root, a, b, c, a1, x, leaf)}
+    Food.substitute.through.objects.create(from_food=foods[b.name], to_food=foods[x.name])  # one-way
+    return list(foods.values())
+
+
+def test_candidates_match_sql_resolver(space_1, food_tree):
+    """substitute_candidates_q (one food) and substitute_available_q (bulk) must agree for every pair."""
+    from cookbook.helper.food_availability_helper import substitute_available_q, substitute_candidates_q
+    with scope(space=space_1):
+        foods = [Food.objects.get(pk=f.pk) for f in food_tree]
+        for food in foods:
+            candidates = set(Food.objects.filter(substitute_candidates_q(food)).values_list('pk', flat=True))
+            for other in foods:
+                via_sql = Food.objects.filter(pk=food.pk).filter(substitute_available_q(Food.objects.filter(pk=other.pk))).exists()
+                assert (other.pk in candidates) == via_sql, (food.name, other.name)
+
+
+def test_availability_endpoint(space_1, household, u1_s1):
+    user, _, location = household
+    parent = FoodFactory(space=space_1)
+    food = FoodFactory(space=space_1, substitute_siblings=True)
+    sibling = FoodFactory(space=space_1, onhand_users=[user])
+    listed = FoodFactory(space=space_1)
+    food.move(parent, _node_pos)
+    sibling.move(parent, _node_pos)
+    food = Food.objects.get(pk=food.pk)
+    food.substitute.add(listed)
+    _stock(listed, location, user)
+    _stock(food, location, user, amount=2)
+    _stock(food, location, user, amount=0)
+
+    r = u1_s1.get(reverse(AVAILABILITY_URL, args=[food.id]))
+    assert r.status_code == 200
+    data = json.loads(r.content)
+    assert (data['onhand'], data['in_stock'], data['in_stock_entries']) == (False, True, 1)
+    by_id = {s['id']: s for s in data['substitutes']}
+    assert set(by_id) == {sibling.id, listed.id}
+    assert (by_id[sibling.id]['rules'], by_id[sibling.id]['onhand'], by_id[sibling.id]['in_stock']) == (['siblings'], True, False)
+    assert (by_id[listed.id]['rules'], by_id[listed.id]['onhand'], by_id[listed.id]['in_stock']) == (['explicit'], False, True)
+
+
+def test_availability_endpoint_other_space(space_1, space_2, u1_s2):
+    food = FoodFactory(space=space_1)
+    assert u1_s2.get(reverse(AVAILABILITY_URL, args=[food.id])).status_code == 404
