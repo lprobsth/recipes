@@ -21,6 +21,7 @@
                                     </td>
                                     <td>
                                         <template v-if="e.food"> {{ ingredientToFoodString(e.ingredient, ingredientFactor) }}</template>
+                                        <food-availability-icon :food="e.food" show-label class="ms-1"></food-availability-icon>
                                     </td>
                                 </tr>
                                 </tbody>
@@ -41,12 +42,13 @@
 
 import {computed, onMounted, PropType, ref} from "vue";
 import VClosableCardTitle from "@/components/dialogs/VClosableCardTitle.vue";
-import {ApiApi, MealPlan, Recipe, RecipeFlat, RecipeOverview, ShoppingList, type ShoppingListEntryBulkCreate, ShoppingListRecipe} from "@/openapi";
+import {ApiApi, Ingredient, MealPlan, Recipe, RecipeFlat, RecipeOverview, ShoppingList, type ShoppingListEntryBulkCreate, ShoppingListRecipe} from "@/openapi";
 import {ErrorMessageType, PreparedMessage, useMessageStore} from "@/stores/MessageStore";
 import {ShoppingDialogRecipe, ShoppingDialogRecipeEntry} from "@/types/Shopping";
 import {calculateFoodAmount} from "@/utils/number_utils";
 import {useUserPreferenceStore} from "@/stores/UserPreferenceStore";
-import {ingredientToUnitString, ingredientToFoodString} from "@/utils/model_utils.ts";
+import {foodAvailability, ingredientToUnitString, ingredientToFoodString} from "@/utils/model_utils.ts";
+import FoodAvailabilityIcon from "@/components/display/FoodAvailabilityIcon.vue";
 import ModelSelect from "@/components/inputs/ModelSelect.vue";
 import VModelSelect from "@/components/inputs/VModelSelect.vue";
 
@@ -120,7 +122,7 @@ function loadRecipeData() {
                                 food: ingredient.food,
                                 unit: ingredient.unit,
                                 ingredient: ingredient,
-                                checked: (ingredient.food ? !(ingredient.food.ignoreShopping || ingredient.food.foodOnhand) : true),
+                                checked: isCheckedByDefault(ingredient),
                             })
                         }
                     })
@@ -130,6 +132,21 @@ function loadRecipeData() {
             })
         })
     })
+}
+
+/**
+ * Ingredients start unticked if the food is ignored for shopping, or if it or a substitute is on hand.
+ * Stock alone doesn't untick: until amounts are compared, "in stock" may not be enough.
+ */
+function isCheckedByDefault(ingredient: Ingredient) {
+    if (!ingredient.food) {
+        return true
+    }
+    if (ingredient.food.ignoreShopping) {
+        return false
+    }
+    const availability = foodAvailability(ingredient.food)
+    return !(availability == 'onhand' || availability == 'substitute_onhand')
 }
 
 /**

@@ -100,3 +100,32 @@ export function getRecipeIngredients(recipe: Recipe, t: any, options: { showStep
     })
     return ingredients
 }
+
+export type FoodAvailability = 'onhand' | 'substitute_onhand' | 'in_stock' | 'substitute_in_stock'
+
+/**
+ * Whether the household has a food, first match wins:
+ * on hand -> substitute on hand -> in stock -> substitute in stock -> null.
+ * "On hand" = always there (flag, no amount), "in stock" = inventory amount > 0.
+ * Foods set to "ignore shopping" return null.
+ * @param food food to check
+ */
+export function foodAvailability(food: Food | null | undefined): FoodAvailability | null {
+    if (!food || food.ignoreShopping) {
+        return null
+    }
+    // the API returns [] instead of false for anonymous users (share links), so compare strictly
+    if (food.foodOnhand === true) {
+        return 'onhand'
+    }
+    if (food.substituteOnhand === true) {
+        return 'substitute_onhand'
+    }
+    if (food.foodInStock === true) {
+        return 'in_stock'
+    }
+    if (food.substituteInStock === true) {
+        return 'substitute_in_stock'
+    }
+    return null
+}
