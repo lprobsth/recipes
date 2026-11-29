@@ -1,8 +1,12 @@
 <template>
-    <!-- click.stop: tapping the icon shows the text (touch devices) instead of checking the ingredient row -->
-    <v-icon v-if="state" :icon="state.icon" :color="state.color" size="x-small" class="d-print-none" :aria-label="$t(state.label)" @click.stop="">
-        <v-tooltip activator="parent" location="start" open-on-click>{{ $t(state.label) }}</v-tooltip>
-    </v-icon>
+    <!-- the tooltip wraps the icon: font awesome class icons don't render children, so a nested tooltip would never mount -->
+    <v-tooltip v-if="state" location="start" open-on-click :text="$t(state.label)">
+        <template #activator="{props: activator}">
+            <!-- click.stop: tapping the icon shows the text (touch devices) instead of checking the ingredient row -->
+            <v-icon v-bind="activator" :icon="state.icon" :color="state.color" size="x-small" class="d-print-none" :aria-label="$t(state.label)"
+                    @click.stop=""></v-icon>
+        </template>
+    </v-tooltip>
 </template>
 
 <script setup lang="ts">
