@@ -24,7 +24,7 @@
                 <v-row v-for="(s, i) in props.steps" v-if="!useUserPreferenceStore().deviceSettings.recipe_mergeStepOverview">
                     <v-col class="pa-1" cols="12" md="6">
                         <b v-if="s.showAsHeader">{{ i + 1 }}. {{ s.name }} </b>
-                        <ingredients-table v-model="s.ingredients" :ingredient-factor="props.ingredientFactor" show-actions
+                        <ingredients-table show-availability v-model="s.ingredients" :ingredient-factor="props.ingredientFactor" show-actions
                                            @scale="(factor: number) => emit('scale', factor)"></ingredients-table>
 
                         <template v-if="s.stepRecipe">
@@ -32,7 +32,7 @@
                                     :to="{name: 'RecipeViewPage', params: {id: s.stepRecipeData.id}}" target="_blank">
                                 <v-row v-for="subRecipeStep in s.stepRecipeData.steps">
                                     <v-col>
-                                        <ingredients-table v-model="subRecipeStep.ingredients" :ingredient-factor="props.ingredientFactor" show-actions
+                                        <ingredients-table show-availability v-model="subRecipeStep.ingredients" :ingredient-factor="props.ingredientFactor" show-actions
                                         @scale="(factor: number) => emit('scale', factor)"></ingredients-table>
                                     </v-col>
                                 </v-row>
@@ -43,7 +43,7 @@
 
                 <v-row v-if="useUserPreferenceStore().deviceSettings.recipe_mergeStepOverview">
                     <v-col class="pa-1" cols="12" md="6">
-                        <ingredients-table v-model="mergedIngredients" :ingredient-factor="props.ingredientFactor" :show-checkbox="false"></ingredients-table>
+                        <ingredients-table show-availability v-model="mergedIngredients" :ingredient-factor="props.ingredientFactor" :show-checkbox="false"></ingredients-table>
                     </v-col>
                 </v-row>
 

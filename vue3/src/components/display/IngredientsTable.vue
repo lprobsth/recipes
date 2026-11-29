@@ -54,7 +54,7 @@
                             </router-link>
                             <a v-else-if="i.food.url" :href="i.food.url" target="_blank">{{ ingredientToFoodString(i, ingredientFactor) }}</a>
                             <span v-else>{{ ingredientToFoodString(i, ingredientFactor) }}</span>
-
+                            <food-availability-icon v-if="showAvailability" :food="i.food" class="ms-1"></food-availability-icon>
                         </template>
                     </td>
                     <td v-if="useUserPreferenceStore().isPrintMode">
@@ -106,6 +106,7 @@ import {useUserPreferenceStore} from "../../stores/UserPreferenceStore";
 import {ingredientToFoodString, ingredientToUnitString} from "@/utils/model_utils.ts";
 import {TFood, TUnit} from "@/types/Models.ts";
 import NumberScalerDialog from "@/components/inputs/NumberScalerDialog.vue";
+import FoodAvailabilityIcon from "@/components/display/FoodAvailabilityIcon.vue";
 import {ErrorMessageType, PreparedMessage, useMessageStore} from "@/stores/MessageStore.ts";
 
 const emit = defineEmits(['scale'])
@@ -124,6 +125,11 @@ const props = defineProps({
         default: true
     },
     showActions: {
+        type: Boolean,
+        default: false
+    },
+    /** show whether the household has the food (on hand / in stock / via a substitute) */
+    showAvailability: {
         type: Boolean,
         default: false
     },
