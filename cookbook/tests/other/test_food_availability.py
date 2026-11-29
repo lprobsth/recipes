@@ -253,3 +253,30 @@ def test_recipe_detail_availability_without_per_ingredient_queries(space_1, hous
     by_id = {i['food']['id']: i['food'] for s in data['steps'] for i in s['ingredients']}
     assert (by_id[foods[0].id]['food_onhand'], by_id[foods[0].id]['food_in_stock']) == (True, False)
     assert (by_id[foods[1].id]['food_onhand'], by_id[foods[1].id]['food_in_stock']) == (False, True)
+
+
+# ---------------------------------------------------------------- meal plan auto-exclude (mealplan_autoexclude_onhand)
+
+def _shopping_food_ids(recipe, user, space, exclude_onhand):
+    from cookbook.helper.shopping_helper import RecipeShoppingEditor
+    request = type('', (object,), {'space': space, 'user': user, 'user_space': UserSpace.objects.get(space=space, user=user)})()
+    with scope(space=space):
+        editor = RecipeShoppingEditor(request, user=user, space=space)
+        return set(editor.get_recipe_ingredients(recipe.id, exclude_onhand=exclude_onhand).values_list('food_id', flat=True))
+
+
+def test_auto_exclude_skips_onhand_and_substitute_onhand_but_not_stock(space_1, household):
+    user, _, location = household
+    recipe = _recipe_with_ingredients(space_1, 5)
+    foods = list(Food.objects.filter(ingredient__step__recipe=recipe).order_by('id'))
+    onhand, via_substitute, in_stock, sub_in_stock, missing = foods
+
+    onhand.onhand_users.add(user)
+    via_substitute.substitute.add(FoodFactory(space=space_1, onhand_users=[user]))
+    _stock(in_stock, location, user)
+    stocked_sub = FoodFactory(space=space_1)
+    _stock(stocked_sub, location, user)
+    sub_in_stock.substitute.add(stocked_sub)
+
+    assert _shopping_food_ids(recipe, user, space_1, exclude_onhand=True) == {in_stock.id, sub_in_stock.id, missing.id}
+    assert _shopping_food_ids(recipe, user, space_1, exclude_onhand=False) == {f.id for f in foods}

@@ -6,8 +6,9 @@ from django.db.models.functions import Coalesce
 from django.utils.translation import gettext as _
 
 from cookbook.connectors.connector_manager import ActionType, ConnectorManager
+from cookbook.helper.food_availability_helper import onhand_q, substitute_available_q
 from cookbook.helper.permission_helper import get_household_user_ids, CustomRecipePermission
-from cookbook.models import Ingredient, MealPlan, Recipe, ShoppingListEntry, ShoppingListRecipe, SupermarketCategoryRelation
+from cookbook.models import Food, Ingredient, MealPlan, Recipe, ShoppingListEntry, ShoppingListRecipe, SupermarketCategoryRelation
 
 
 def shopping_helper(qs, request):
@@ -89,13 +90,14 @@ class RecipeShoppingEditor():
         ).prefetch_related('entries').first()
 
     def get_recipe_ingredients(self, id, exclude_onhand=False):
+        queryset = Ingredient.objects.filter(step__recipe__id=id, food__ignore_shopping=False, space=self.space)
         if exclude_onhand:
-            queryset = Ingredient.objects.filter(step__recipe__id=id, food__ignore_shopping=False, space=self.space)
+            # skip food that is on hand, or has a substitute that is on hand; stock alone is not enough to skip,
+            # because the amount isn't compared yet
             owner_user_space = self.created_by.userspace_set.filter(space=self.space).first()
-            queryset = queryset.exclude(food__onhand_users__id__in=get_household_user_ids(owner_user_space))
-            return queryset
-        else:
-            return Ingredient.objects.filter(step__recipe__id=id, food__ignore_shopping=False, space=self.space)
+            onhand = Food.objects.filter(onhand_q(get_household_user_ids(owner_user_space)))
+            queryset = queryset.exclude(food__in=onhand).exclude(food__in=Food.objects.filter(substitute_available_q(onhand)))
+        return queryset
 
     @property
     def _include_related(self):

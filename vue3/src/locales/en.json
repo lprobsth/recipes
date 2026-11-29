@@ -935,7 +935,7 @@
   "mealplan_autoadd_shopping": "Auto Add Meal Plan",
   "mealplan_autoadd_shopping_desc": "Automatically add meal plan ingredients to shopping list.",
   "mealplan_autoexclude_onhand": "Exclude Food On Hand",
-  "mealplan_autoexclude_onhand_desc": "When adding a meal plan to the shopping list (manually or automatically), exclude ingredients that are currently on hand.",
+  "mealplan_autoexclude_onhand_desc": "When adding a meal plan to the shopping list (manually or automatically), exclude ingredients that are on hand, or have a substitute that is on hand. Stock in the inventory is not checked.",
   "mealplan_autoinclude_related": "Add Related Recipes",
   "mealplan_autoinclude_related_desc": "When adding a meal plan to the shopping list (manually or automatically), include all related recipes.",
   "merge_confirmation": "Replace <i>{source}</i> with <i>{target}</i>",
