@@ -57,6 +57,9 @@
                             </div>
                         </v-col>
                     </v-row>
+                    <v-row v-if="availability" class="text-center" dense>
+                        <v-col><recipe-availability-chip :summary="availability.summary"></recipe-availability-chip></v-col>
+                    </v-row>
                 </v-container>
             </v-card>
         </template>
@@ -111,6 +114,9 @@
                                 </div>
                             </v-col>
                         </v-row>
+                        <div v-if="availability" class="text-center mb-2">
+                            <recipe-availability-chip :summary="availability.summary"></recipe-availability-chip>
+                        </div>
 
                     </v-card>
 
@@ -217,6 +223,8 @@ import PrivateRecipeBadge from "@/components/display/PrivateRecipeBadge.vue";
 import ModelSelect from "@/components/inputs/ModelSelect.vue";
 import RecipeScalingDialog from "@/components/dialogs/RecipeScalingDialog.vue";
 import VModelSelect from "@/components/inputs/VModelSelect.vue";
+import RecipeAvailabilityChip from "@/components/display/RecipeAvailabilityChip.vue";
+import {useRecipeAvailability} from "@/composables/useRecipeAvailability.ts";
 
 const {request, release} = useWakeLock()
 const {doAiImport, fileApiLoading} = useFileApi()
@@ -228,6 +236,9 @@ const props = defineProps<{
 }>()
 
 const servings = ref(props.servings ?? recipe.value.servings ?? 1)
+
+// amount-aware availability of the ingredients for the selected servings (provided to the ingredient tables)
+const {availability} = useRecipeAvailability(recipe, computed(() => Number(servings.value)))
 const showFullRecipeName = ref(false)
 
 const selectedAiProvider = ref<undefined | AiProvider>(useUserPreferenceStore().activeSpace.aiDefaultProvider)

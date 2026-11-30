@@ -175,6 +175,8 @@ import type {
   Property,
   PropertyType,
   Recipe,
+  RecipeAvailability,
+  RecipeAvailabilityOverview,
   RecipeBatchUpdate,
   RecipeBook,
   RecipeBookEntry,
@@ -533,6 +535,10 @@ import {
     PropertyToJSON,
     PropertyTypeFromJSON,
     PropertyTypeToJSON,
+    RecipeAvailabilityFromJSON,
+    RecipeAvailabilityOverviewFromJSON,
+    RecipeAvailabilityOverviewToJSON,
+    RecipeAvailabilityToJSON,
     RecipeFromJSON,
     RecipeToJSON,
     RecipeBatchUpdateFromJSON,
@@ -2072,6 +2078,15 @@ export interface ApiRecipeAipropertiesCreateRequest {
     id: number;
     recipe: Omit<Recipe, 'image'|'createdBy'|'createdAt'|'updatedAt'|'foodProperties'|'filePath'|'rating'|'lastCooked'>;
     provider?: number;
+}
+
+export interface ApiRecipeAvailabilityListRequest {
+    ids: string;
+}
+
+export interface ApiRecipeAvailabilityRetrieveRequest {
+    id: number;
+    servings?: number;
 }
 
 export interface ApiRecipeBatchUpdateUpdateRequest {
@@ -16264,6 +16279,95 @@ export class ApiApi extends runtime.BaseAPI {
      */
     async apiRecipeAipropertiesCreate(requestParameters: ApiRecipeAipropertiesCreateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Recipe> {
         const response = await this.apiRecipeAipropertiesCreateRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Availability summaries for several recipes at once (e.g. recipe cards), each at its default servings.
+     */
+    async apiRecipeAvailabilityListRaw(requestParameters: ApiRecipeAvailabilityListRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<RecipeAvailabilityOverview>>> {
+        if (requestParameters['ids'] == null) {
+            throw new runtime.RequiredError(
+                'ids',
+                'Required parameter "ids" was null or undefined when calling apiRecipeAvailabilityList().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['ids'] != null) {
+            queryParameters['ids'] = requestParameters['ids'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // ApiKeyAuth authentication
+        }
+
+
+        let urlPath = `/api/recipe/availability/`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => jsonValue.map(RecipeAvailabilityOverviewFromJSON));
+    }
+
+    /**
+     * Availability summaries for several recipes at once (e.g. recipe cards), each at its default servings.
+     */
+    async apiRecipeAvailabilityList(requestParameters: ApiRecipeAvailabilityListRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<RecipeAvailabilityOverview>> {
+        const response = await this.apiRecipeAvailabilityListRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Is there enough of each ingredient? Checked against the household\'s stock and \"on hand\" flags.
+     */
+    async apiRecipeAvailabilityRetrieveRaw(requestParameters: ApiRecipeAvailabilityRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RecipeAvailability>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling apiRecipeAvailabilityRetrieve().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['servings'] != null) {
+            queryParameters['servings'] = requestParameters['servings'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // ApiKeyAuth authentication
+        }
+
+
+        let urlPath = `/api/recipe/{id}/availability/`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => RecipeAvailabilityFromJSON(jsonValue));
+    }
+
+    /**
+     * Is there enough of each ingredient? Checked against the household\'s stock and \"on hand\" flags.
+     */
+    async apiRecipeAvailabilityRetrieve(requestParameters: ApiRecipeAvailabilityRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RecipeAvailability> {
+        const response = await this.apiRecipeAvailabilityRetrieveRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

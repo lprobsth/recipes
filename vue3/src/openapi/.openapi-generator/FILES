@@ -191,6 +191,11 @@ models/PatchedViewLog.ts
 models/Property.ts
 models/PropertyType.ts
 models/Recipe.ts
+models/RecipeAvailability.ts
+models/RecipeAvailabilityIngredient.ts
+models/RecipeAvailabilityOverview.ts
+models/RecipeAvailabilitySubstitute.ts
+models/RecipeAvailabilitySummary.ts
 models/RecipeBatchUpdate.ts
 models/RecipeBook.ts
 models/RecipeBookEntry.ts
@@ -226,6 +231,7 @@ models/SourceImportUnit.ts
 models/Space.ts
 models/SpaceNavTextColorEnum.ts
 models/SpaceThemeEnum.ts
+models/StatusEnum.ts
 models/Step.ts
 models/Storage.ts
 models/StripeCheckoutSessionRequest.ts

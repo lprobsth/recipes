@@ -54,7 +54,7 @@
                             </router-link>
                             <a v-else-if="i.food.url" :href="i.food.url" target="_blank">{{ ingredientToFoodString(i, ingredientFactor) }}</a>
                             <span v-else>{{ ingredientToFoodString(i, ingredientFactor) }}</span>
-                            <food-availability-icon v-if="showAvailability" :food="i.food" class="ms-1"></food-availability-icon>
+                            <food-availability-icon v-if="showAvailability" :food="i.food" :ingredient="amountAvailability ? i : undefined" class="ms-1"></food-availability-icon>
                         </template>
                     </td>
                     <td v-if="useUserPreferenceStore().isPrintMode">
@@ -132,6 +132,11 @@ const props = defineProps({
     showAvailability: {
         type: Boolean,
         default: false
+    },
+    /** use the amount-aware results of the recipe view (off for merged lists, where amounts are summed up) */
+    amountAvailability: {
+        type: Boolean,
+        default: true
     },
 })
 
