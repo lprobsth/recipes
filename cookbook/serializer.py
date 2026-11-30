@@ -1097,6 +1097,37 @@ class RecipeAvailabilityOverviewSerializer(serializers.Serializer):
     summary = RecipeAvailabilitySummarySerializer()
 
 
+class ShoppingPreviewRecipeRequestSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    servings = serializers.FloatField(min_value=0.0001)
+
+
+class ShoppingPreviewRequestSerializer(serializers.Serializer):
+    recipes = ShoppingPreviewRecipeRequestSerializer(many=True, help_text='recipes in the order they are added (main recipe first)')
+
+    def validate_recipes(self, value):
+        if not value or len(value) > 20:
+            raise ValidationError(_('Between 1 and 20 recipes expected.'))
+        return value
+
+
+class ShoppingPreviewIngredientSerializer(serializers.Serializer):
+    ingredient_id = serializers.IntegerField()
+    food_id = serializers.IntegerField(allow_null=True)
+    status = serializers.ChoiceField(choices=['onhand', 'ignored', 'enough', 'partial', 'missing', 'unknown'])
+    needed_amount = serializers.FloatField(help_text='amount needed for the requested servings, in the ingredient unit')
+    stock_amount = serializers.FloatField(help_text='household stock converted into the ingredient unit')
+    on_list_amount = serializers.FloatField(help_text='open shopping list entries converted into the ingredient unit')
+    claimed_amount = serializers.FloatField(help_text='needs of other open recipes on the shopping list (and earlier recipes of this request)')
+    to_buy_amount = serializers.FloatField(help_text='amount to put on the shopping list')
+
+
+class ShoppingPreviewRecipeSerializer(serializers.Serializer):
+    recipe_id = serializers.IntegerField()
+    servings = serializers.FloatField()
+    ingredients = ShoppingPreviewIngredientSerializer(many=True)
+
+
 class FoodSimpleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Food

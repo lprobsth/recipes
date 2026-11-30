@@ -134,15 +134,30 @@ class RecipeShoppingEditor():
         if ingredients:
             self._add_ingredients(ingredients=ingredients)
         else:
+            querysets = []
             if self._include_related:
                 related = self.recipe.get_related_recipes()
-                self._add_ingredients(self.get_recipe_ingredients(self.recipe.id, exclude_onhand=exclude_onhand).exclude(food__recipe__in=related))
+                querysets.append(self.get_recipe_ingredients(self.recipe.id, exclude_onhand=exclude_onhand).exclude(food__recipe__in=related))
                 for r in related:
-                    self._add_ingredients(self.get_recipe_ingredients(r.id, exclude_onhand=exclude_onhand).exclude(food__recipe__in=related))
+                    querysets.append(self.get_recipe_ingredients(r.id, exclude_onhand=exclude_onhand).exclude(food__recipe__in=related))
             else:
-                self._add_ingredients(self.get_recipe_ingredients(self.recipe.id, exclude_onhand=exclude_onhand))
+                querysets.append(self.get_recipe_ingredients(self.recipe.id, exclude_onhand=exclude_onhand))
+            # with "exclude food on hand" only the part that isn't in stock yet goes on the list
+            amounts = self._stock_aware_amounts(querysets) if exclude_onhand else None
+            for qs in querysets:
+                self._add_ingredients(qs, amounts=amounts)
 
         return True
+
+    def _stock_aware_amounts(self, querysets):
+        """{ingredient id: amount to buy, or None to skip} from the shared stock allocation (see shopping_allocation_helper)."""
+        from cookbook.helper.shopping_allocation_helper import ENOUGH, IGNORED, ONHAND, ShoppingAllocation
+
+        factor = self._servings_factor
+        items = [(i, factor) for qs in querysets for i in qs.select_related('food', 'food__space', 'unit') if i.food]
+        owner_user_space = self.created_by.userspace_set.filter(space=self.space).first()
+        results = ShoppingAllocation(owner_user_space, exclude_shopping_list_recipe=self._shopping_list_recipe).allocate(items)
+        return {r['ingredient_id']: (None if r['status'] in (ENOUGH, ONHAND, IGNORED) else r['to_buy_amount']) for r in results}
 
     def add(self, **kwargs):
         return
@@ -184,7 +199,8 @@ class RecipeShoppingEditor():
         except BaseException:
             return False
 
-    def _add_ingredients(self, ingredients=None):
+    def _add_ingredients(self, ingredients=None, amounts=None):
+        """amounts: optional {ingredient id: amount or None}; None skips the ingredient, missing ids use the scaled recipe amount"""
         if not ingredients:
             return
         elif isinstance(ingredients, list):
@@ -194,12 +210,17 @@ class RecipeShoppingEditor():
 
         entries = []
         for i in [x for x in add_ingredients if x.food]:
-            entry =  ShoppingListEntry(
+            amount = i.amount * Decimal(self._servings_factor)
+            if amounts is not None and i.id in amounts:
+                if amounts[i.id] is None:
+                    continue
+                amount = amounts[i.id]
+            entry = ShoppingListEntry(
                 list_recipe=self._shopping_list_recipe,
                 food=i.food,
                 unit=i.unit,
                 ingredient=i,
-                amount=i.amount * Decimal(self._servings_factor),
+                amount=amount,
                 created_by=self.created_by,
                 space=self.space,
             )

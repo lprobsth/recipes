@@ -14,9 +14,10 @@ from django.utils.timezone import localtime
 from django_scopes import scope
 
 from cookbook.helper.recipe_search import RecipeSearch
-from cookbook.models import Food, Recipe, UserSpace
+from cookbook.models import Food, Recipe, Unit, UserSpace
 from cookbook.tests.factories import (
-    CookLogFactory, FoodFactory, IngredientFactory, KeywordFactory, RecipeBookEntryFactory, RecipeFactory, StepFactory, UnitFactory, ViewLogFactory
+    CookLogFactory, FoodFactory, HouseholdFactory, IngredientFactory, InventoryLocationFactory, KeywordFactory, RecipeBookEntryFactory, RecipeFactory,
+    StepFactory, UnitFactory, ViewLogFactory
 )
 
 _postgres = settings.DATABASES['default']['ENGINE'] == 'django.db.backends.postgresql'
@@ -247,3 +248,19 @@ def make_search_request(space_1):
         return type('MockRequest', (), {'space': space_1, 'user': user, 'user_space': user_space})()
 
     return _make
+
+
+@pytest.fixture
+def ctx(space_1, u1_s1):
+    """Availability tests (recipe availability, shopping allocation): User with household, inventory location and units g / kg (base units) and Zehe (custom)."""
+    user = auth.get_user(u1_s1)
+    household = HouseholdFactory(space=space_1)
+    UserSpace.objects.filter(space=space_1, user=user).update(household=household)
+    location = InventoryLocationFactory(space=space_1, household=household, created_by=user)
+    units = {
+        'g': Unit.objects.create(name='g', base_unit='g', space=space_1),
+        'kg': Unit.objects.create(name='kg', base_unit='kg', space=space_1),
+        'zehe': Unit.objects.create(name='Zehe', space=space_1),
+        'stk': Unit.objects.create(name='Stück', space=space_1),
+    }
+    return type('Ctx', (), {'space': space_1, 'user': user, 'household': household, 'location': location, 'units': units})

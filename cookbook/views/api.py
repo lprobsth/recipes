@@ -54,7 +54,7 @@ from rest_framework import decorators, status, viewsets
 from rest_framework import mixins
 from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import APIException, PermissionDenied, ValidationError as DRFValidationError
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError as DRFValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import MultiPartParser
 from rest_framework.renderers import JSONRenderer, TemplateHTMLRenderer, BaseRenderer
@@ -71,6 +71,7 @@ from cookbook.forms import ImportForm, ImportExportBase
 from cookbook.helper import recipe_url_import as helper
 from cookbook.helper.HelperFunctions import str2bool, safe_request
 from cookbook.helper.ai_helper import can_perform_ai_request, AiCallbackHandler, build_ai_request, strip_json_fences
+from cookbook.helper.shopping_allocation_helper import ShoppingAllocation, recipe_items
 from cookbook.helper.recipe_availability_helper import RecipeAvailability, recipe_availability, visible_recipes
 from cookbook.helper.food_availability_helper import annotate_availability, get_availability, substitute_candidates_q, substitute_rules
 from cookbook.helper.batch_edit_helper import add_to_relation, remove_from_relation, remove_all_from_relation, set_relation
@@ -104,7 +105,7 @@ from cookbook.serializer import (AccessTokenSerializer, AutomationSerializer, Au
                                  BookmarkletImportListSerializer, BookmarkletImportSerializer,
                                  CookLogSerializer, CustomFilterSerializer,
                                  ExportLogSerializer, FoodInheritFieldSerializer, FoodSerializer,
-                                 FoodAvailabilitySerializer, FoodShoppingUpdateSerializer, RecipeAvailabilityOverviewSerializer, RecipeAvailabilitySerializer, FoodSimpleSerializer, GroupSerializer,
+                                 FoodAvailabilitySerializer, FoodShoppingUpdateSerializer, RecipeAvailabilityOverviewSerializer, RecipeAvailabilitySerializer, ShoppingPreviewRecipeSerializer, ShoppingPreviewRequestSerializer, FoodSimpleSerializer, GroupSerializer,
                                  ImportLogSerializer, IngredientSerializer, IngredientSimpleSerializer,
                                  InviteLinkSerializer, KeywordSerializer, MealPlanSerializer, MealTypeSerializer,
                                  PropertySerializer, PropertyTypeSerializer,
@@ -1967,6 +1968,34 @@ class RecipeViewSet(LoggingMixin, viewsets.ModelViewSet, DeleteRelationMixing):
         recipes = visible_recipes(request, ids)
         results = RecipeAvailability(getattr(request, 'user_space', None)).for_recipes(recipes)
         return Response(RecipeAvailabilityOverviewSerializer(results.values(), many=True).data)
+
+    @extend_schema(request=ShoppingPreviewRequestSerializer, responses=ShoppingPreviewRecipeSerializer(many=True))
+    @decorators.action(detail=False, methods=['POST'], url_path='shopping-preview', url_name='shopping-preview',
+                       serializer_class=ShoppingPreviewRequestSerializer, pagination_class=None)
+    def shopping_preview(self, request):
+        """What would go on the shopping list for these recipes? Stock and open shopping list entries are shared, nothing is created."""
+        if self.request.space.demo:
+            raise PermissionDenied(detail='Not available in demo', code=None)
+        data = ShoppingPreviewRequestSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        requested = data.validated_data['recipes']
+        recipes = {r.id: r for r in visible_recipes(request, [r['id'] for r in requested])}
+        if len(recipes) != len({r['id'] for r in requested}):
+            raise NotFound(detail=_('Recipe not found.'))
+
+        items, owners = [], []
+        for r in requested:
+            recipe = recipes[r['id']]
+            factor = Decimal(str(r['servings'])) / Decimal(recipe.servings or 1)
+            for item in recipe_items(recipe, factor):
+                items.append(item)
+                owners.append(recipe.id)
+        results = ShoppingAllocation(getattr(request, 'user_space', None)).allocate(items)
+
+        by_recipe = {r['id']: {'recipe_id': r['id'], 'servings': r['servings'], 'ingredients': []} for r in requested}
+        for owner, result in zip(owners, results):
+            by_recipe[owner]['ingredients'].append(result)
+        return Response(ShoppingPreviewRecipeSerializer(by_recipe.values(), many=True).data)
 
     # TODO: refactor API to use post/put/delete or leave as put and change VUE to use list_recipe after creating
     # DRF only allows one action in a decorator action without overriding get_operation_id_base()

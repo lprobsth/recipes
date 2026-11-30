@@ -12,7 +12,7 @@ from django_scopes import scope, scopes_disabled
 
 from cookbook.helper.food_availability_helper import substitute_available_q
 from cookbook.helper.recipe_availability_helper import RecipeAvailability, recipe_availability
-from cookbook.models import Food, Ingredient, Unit, UnitConversion, UserSpace
+from cookbook.models import Food, Ingredient, UnitConversion, UserSpace
 from cookbook.tests.factories import (FoodFactory, HouseholdFactory, InventoryEntryFactory, InventoryLocationFactory, RecipeFactory,
                                       StepFactory)
 from cookbook.tests.other.conftest import _node_pos
@@ -25,22 +25,6 @@ OVERVIEW_URL = 'api:recipe-availability-overview'
 def _no_scopes():
     with scopes_disabled():
         yield
-
-
-@pytest.fixture
-def ctx(space_1, u1_s1):
-    """User with household, inventory location and units g / kg (base units) and Zehe (custom)."""
-    user = auth.get_user(u1_s1)
-    household = HouseholdFactory(space=space_1)
-    UserSpace.objects.filter(space=space_1, user=user).update(household=household)
-    location = InventoryLocationFactory(space=space_1, household=household, created_by=user)
-    units = {
-        'g': Unit.objects.create(name='g', base_unit='g', space=space_1),
-        'kg': Unit.objects.create(name='kg', base_unit='kg', space=space_1),
-        'zehe': Unit.objects.create(name='Zehe', space=space_1),
-        'stk': Unit.objects.create(name='Stück', space=space_1),
-    }
-    return type('Ctx', (), {'space': space_1, 'user': user, 'household': household, 'location': location, 'units': units})
 
 
 def _user_space(c):
