@@ -153,14 +153,22 @@ def test_root_leaf_has_no_tree_substitutes(space_1, household):
     assert _availability(food, user)['availability_substitute_onhand'] is False
 
 
-def test_root_with_children_treats_roots_as_siblings(space_1, household):
-    """Known quirk, kept as before: a root food with children sees all other root foods as siblings."""
+def test_root_with_children_has_no_siblings(space_1, household):
+    """A root food has no parent, so the sibling flag doesn't make other root foods substitutes.
+    On a root food the flag only matters as a value that children inherit."""
     user, _, _ = household
     food = FoodFactory(space=space_1, substitute_siblings=True)
     child = FoodFactory(space=space_1)
-    with scopes_disabled():
-        child.move(food, _node_pos)
+    child.move(food, _node_pos)
     FoodFactory(space=space_1, onhand_users=[user])  # another root food
+    assert _availability(food, user)['availability_substitute_onhand'] is False
+
+
+def test_root_children_rule_still_works(space_1, household):
+    user, _, _ = household
+    food = FoodFactory(space=space_1, substitute_siblings=True, substitute_children=True)
+    child = FoodFactory(space=space_1, onhand_users=[user])
+    child.move(food, _node_pos)
     assert _availability(food, user)['availability_substitute_onhand'] is True
 
 

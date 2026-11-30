@@ -34,8 +34,8 @@ def substitute_available_q(available):
     - all descendants of X if ``X.substitute_children``
     - all other foods with the same parent if ``X.substitute_siblings``
 
-    Tree rules are not used for root foods without children. Root foods with children treat all other root
-    foods as siblings. Substitutes are not chained: a candidate must itself be in ``available``.
+    Root foods have no parent and therefore no siblings; on a root food the sibling flag only matters as a value
+    that children inherit. Substitutes are not chained: a candidate must itself be in ``available``.
     """
     explicit = Exists(Food.substitute.through.objects.filter(from_food=OuterRef('pk'), to_food__in=available))
     children = Exists(available.filter(path__startswith=OuterRef('path'), depth__gt=OuterRef('depth')))
@@ -45,11 +45,10 @@ def substitute_available_q(available):
             depth=OuterRef('depth'),
         ).exclude(pk=OuterRef('pk'))
     )
-    uses_tree = ~Q(depth=1, numchild=0)
     return (
         Q(explicit)
-        | (uses_tree & Q(substitute_children=True) & Q(children))
-        | (uses_tree & Q(substitute_siblings=True) & Q(siblings))
+        | (Q(substitute_children=True) & Q(children))
+        | (Q(substitute_siblings=True, depth__gt=1) & Q(siblings))
     )
 
 
@@ -98,8 +97,9 @@ def clear_availability(food):
 SUBSTITUTE_RULES = ('explicit', 'children', 'siblings')
 
 
-def _uses_tree(food):
-    return not (food.depth == 1 and food.numchild == 0)
+def _has_siblings(food):
+    """Root foods have no parent, so they have no siblings."""
+    return food.depth > 1
 
 
 def _sibling_prefix(food):
@@ -109,9 +109,9 @@ def _sibling_prefix(food):
 def substitute_candidates_q(food):
     """Q for the foods that may replace ``food``; the same rules as ``substitute_available_q``, for a single food."""
     q = Q(pk__in=Food.substitute.through.objects.filter(from_food=food).values('to_food'))
-    if _uses_tree(food) and food.substitute_children:
+    if food.substitute_children:
         q |= Q(path__startswith=food.path, depth__gt=food.depth)
-    if _uses_tree(food) and food.substitute_siblings:
+    if food.substitute_siblings and _has_siblings(food):
         q |= Q(path__startswith=_sibling_prefix(food), depth=food.depth) & ~Q(pk=food.pk)
     return q
 
@@ -121,9 +121,9 @@ def substitute_rules(food, candidate, explicit_ids):
     rules = []
     if candidate.pk in explicit_ids:
         rules.append('explicit')
-    if _uses_tree(food) and food.substitute_children and candidate.path.startswith(food.path) and candidate.depth > food.depth:
+    if food.substitute_children and candidate.path.startswith(food.path) and candidate.depth > food.depth:
         rules.append('children')
-    if (_uses_tree(food) and food.substitute_siblings and candidate.pk != food.pk
+    if (food.substitute_siblings and _has_siblings(food) and candidate.pk != food.pk
             and candidate.path.startswith(_sibling_prefix(food)) and candidate.depth == food.depth):
         rules.append('siblings')
     return rules
