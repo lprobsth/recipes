@@ -677,6 +677,8 @@
   "Shopping_List_Empty": "Deine Einkaufsliste ist aktuell leer. Einträge können über das Kontextmenü hinzugefügt werden (Rechtsklick auf einen Eintrag oder Klick auf das Menü-Icon)",
   "Shopping_input_placeholder": "z.B. 100 g Kartoffeln",
   "Shopping_list": "Einkaufsliste",
+  "ShowAvailabilityOnRecipeCards": "Verfügbarkeit auf Rezeptkarten anzeigen",
+  "ShowAvailabilityOnRecipeCardsHelp": "Zeigt, wie viele Zutaten eines Rezepts vorrätig oder im Lager sind (\"5/7\"). Wird auf diesem Gerät gespeichert.",
   "ShowColumnHeaders": "Spaltenüberschriften anzeigen",
   "ShowDelayed": "Zeige verschobene Elemente",
   "ShowIngredients": "Zutaten anzeigen",

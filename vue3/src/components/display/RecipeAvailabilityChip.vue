@@ -1,7 +1,7 @@
 <template>
     <v-tooltip v-if="visible" location="bottom" open-on-click :text="breakdown">
         <template #activator="{props: activator}">
-            <v-chip v-bind="activator" :size="compact ? 'x-small' : 'small'" label variant="outlined" :color="color" prepend-icon="fa-solid fa-box"
+            <v-chip v-bind="{...activator, ...$attrs}" :size="compact ? 'x-small' : 'small'" label variant="outlined" :color="color" prepend-icon="fa-solid fa-box"
                     class="d-print-none" @click.stop.prevent="">
                 <template v-if="compact">{{ summary!.available }}/{{ summary!.total }}</template>
                 <template v-else>{{ $t('AvailSummary', {available: summary!.available, total: summary!.total}) }}</template>
@@ -19,6 +19,9 @@ import {RecipeAvailabilitySummary} from "@/openapi";
  * "5 of 7 available" for a recipe (summary of the amount-aware availability check).
  * Hidden when nothing is available, so households without stock don't see a chip everywhere.
  */
+// classes from the parent belong on the chip, not on the tooltip (which has no element of its own)
+defineOptions({inheritAttrs: false})
+
 const props = defineProps({
     summary: {type: Object as PropType<RecipeAvailabilitySummary | null | undefined>, required: false},
     /** short form "5/7" for recipe cards */

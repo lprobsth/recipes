@@ -129,7 +129,7 @@
         <template v-if="recipes.length > 0 && useUserPreferenceStore().deviceSettings.search_viewMode == 'grid'">
             <v-row>
                 <v-col cols="6" md="4" v-for="r in recipes" :key="r.id" class="pa-0">
-                    <recipe-card :recipe="r"></recipe-card>
+                    <recipe-card :recipe="r" :availability="availabilitySummaries.get(r.id!)"></recipe-card>
                 </v-col>
 
             </v-row>
@@ -193,6 +193,7 @@ import BatchDeleteDialog from "@/components/dialogs/BatchDeleteDialog.vue";
 import {EditorSupportedTypes} from "@/types/Models.ts";
 import BatchEditRecipeDialog from "@/components/dialogs/BatchEditRecipeDialog.vue";
 import VModelSelect from "@/components/inputs/VModelSelect.vue";
+import {useRecipeAvailabilitySummaries} from "@/composables/useRecipeAvailability.ts";
 
 const {t} = useI18n()
 const router = useRouter()
@@ -241,6 +242,7 @@ const tableHeaders = computed(() => {
 const tableItemCount = ref(0)
 
 const recipes = ref([] as RecipeOverview[])
+const availabilitySummaries = useRecipeAvailabilitySummaries(recipes)
 const selectedCustomFilter = ref<null | CustomFilter>(null)
 const newFilterName = ref('')
 

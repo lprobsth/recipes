@@ -14,7 +14,7 @@
                     <v-window-item v-for="w in recipeWindows" class="pt-1 pb-1">
                         <v-row dense>
                             <v-col class="pr-0 pl-0" v-for="r in w" :key="r.id">
-                                <recipe-card :recipe="r" :show_description="true" :show-keywords="true"></recipe-card>
+                                <recipe-card :recipe="r" :show_description="true" :show-keywords="true" :availability="availabilitySummaries.get(r.id!)"></recipe-card>
                             </v-col>
                         </v-row>
                     </v-window-item>
@@ -49,6 +49,7 @@ import {useI18n} from "vue-i18n";
 import {DateTime} from "luxon";
 import {tr} from "vuetify/locale";
 import {useRouter} from "vue-router";
+import {useRecipeAvailabilitySummaries} from "@/composables/useRecipeAvailability.ts";
 
 //TODO mode ideas "last year/month/cooked long ago"
 const props = defineProps(
@@ -64,6 +65,7 @@ const {name} = useDisplay()
 
 const loading = ref(true)
 const recipes = ref([] as Recipe[] | RecipeOverview[])
+const availabilitySummaries = useRecipeAvailabilitySummaries(recipes)
 const keyword = ref({} as Keyword)
 const createdByUser = ref({} as User)
 

@@ -1,5 +1,5 @@
 import {computed, inject, InjectionKey, provide, ref, Ref, watch} from "vue";
-import {ApiApi, Recipe, RecipeAvailability, RecipeAvailabilityIngredient} from "@/openapi";
+import {ApiApi, Recipe, RecipeAvailability, RecipeAvailabilityIngredient, RecipeAvailabilitySummary} from "@/openapi";
 import {useUserPreferenceStore} from "@/stores/UserPreferenceStore";
 
 /**
@@ -63,4 +63,44 @@ export function formatAvailabilityAmount(amount: number | null | undefined, unit
     }
     const rounded = Math.round(amount * 100) / 100
     return unit ? `${rounded.toLocaleString()} ${unit.name}` : rounded.toLocaleString()
+}
+
+const OVERVIEW_BATCH_SIZE = 100
+
+/**
+ * Availability summaries ("5/7") for a list of recipes, e.g. recipe cards; one request per 100 recipes.
+ * Reloads when the list of recipe ids changes. Empty for share links and when the device setting is off.
+ */
+export function useRecipeAvailabilitySummaries(recipes: Ref<Array<{ id?: number }>>) {
+    const summaries = ref(new Map<number, RecipeAvailabilitySummary>())
+    let requestNumber = 0
+
+    function load(ids: number[]) {
+        const current = ++requestNumber
+        if (ids.length == 0 || !useUserPreferenceStore().isAuthenticated || !useUserPreferenceStore().deviceSettings.recipe_showAvailabilityOnCards) {
+            summaries.value = new Map()
+            return
+        }
+        const api = new ApiApi()
+        const batches = []
+        for (let i = 0; i < ids.length; i += OVERVIEW_BATCH_SIZE) {
+            batches.push(api.apiRecipeAvailabilityList({ids: ids.slice(i, i + OVERVIEW_BATCH_SIZE).join(',')}))
+        }
+        Promise.all(batches).then(results => {
+            if (current == requestNumber) {
+                summaries.value = new Map(results.flat().map(r => [r.recipeId, r.summary]))
+            }
+        }).catch(() => {
+            // the chips are additional information, the list works without them
+        })
+    }
+
+    watch(() => recipes.value.map(r => r.id).filter((id): id is number => id != undefined).join(','), (ids) => {
+        load(ids ? ids.split(',').map(Number) : [])
+    }, {immediate: true})
+    watch(() => useUserPreferenceStore().deviceSettings.recipe_showAvailabilityOnCards, () => {
+        load(recipes.value.map(r => r.id).filter((id): id is number => id != undefined))
+    })
+
+    return summaries
 }

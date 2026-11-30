@@ -245,6 +245,7 @@ export const useUserPreferenceStore = defineStore('user_preference_store', () =>
             mealplan_displayWeekNumbers: true,
 
             recipe_mergeStepOverview: false,
+            recipe_showAvailabilityOnCards: true,
 
             search_itemsPerPage: 50,
             search_viewMode: 'grid',

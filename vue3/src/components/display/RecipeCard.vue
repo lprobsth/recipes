@@ -19,7 +19,7 @@
             <!--            <p class="text-disabled">{{ props.recipe.createdBy.displayName}}</p>-->
             <keywords-component variant="outlined" :keywords="props.recipe.keywords" :max-keywords="3" v-if="props.showKeywords">
                 <template #prepend>
-
+                    <recipe-availability-chip :summary="props.availability" compact class="mb-1 me-1"></recipe-availability-chip>
                     <v-chip class="mb-1 me-1" size="x-small" label variant="outlined" v-if="recipe._private">
                         <private-recipe-badge  :show-text="false"></private-recipe-badge>
                     </v-chip>
@@ -99,7 +99,8 @@
 <script setup lang="ts">
 import {computed, PropType} from 'vue'
 import KeywordsComponent from "@/components/display/KeywordsBar.vue";
-import {Recipe, RecipeOverview} from "@/openapi";
+import {Recipe, RecipeAvailabilitySummary, RecipeOverview} from "@/openapi";
+import RecipeAvailabilityChip from "@/components/display/RecipeAvailabilityChip.vue";
 
 import RecipeContextMenu from "@/components/inputs/RecipeContextMenu.vue";
 import RecipeImage from "@/components/display/RecipeImage.vue";
@@ -115,6 +116,8 @@ const props = defineProps({
     linkTarget: {type: String, required: false, default: ''},
     showMenu: {type: Boolean, default: true, required: false},
     servings: {type: Number, required: false},
+    /** availability summary ("5/7") shown as chip; loaded by the list showing the cards */
+    availability: {type: Object as PropType<RecipeAvailabilitySummary | undefined>, required: false},
 })
 
 const router = useRouter()

@@ -19,6 +19,7 @@ export type DeviceSettings = {
     mealplan_displayWeekNumbers: boolean
 
     recipe_mergeStepOverview: boolean,
+    recipe_showAvailabilityOnCards: boolean,
 
     search_itemsPerPage: number,
     search_viewMode: 'table'|'grid',
