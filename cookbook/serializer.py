@@ -1056,6 +1056,47 @@ class FoodAvailabilitySerializer(serializers.Serializer):
     substitutes = FoodSubstituteSerializer(many=True)
 
 
+class RecipeAvailabilitySubstituteSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    name = serializers.CharField()
+    onhand = serializers.BooleanField()
+    amount = serializers.FloatField(allow_null=True, help_text='stock converted into the ingredient unit, null if not in stock')
+
+
+class RecipeAvailabilityIngredientSerializer(serializers.Serializer):
+    ingredient_id = serializers.IntegerField()
+    food_id = serializers.IntegerField()
+    status = serializers.ChoiceField(choices=['enough', 'substitute', 'combined', 'partial', 'unknown', 'missing'])
+    needed_amount = serializers.FloatField(help_text='amount needed for the requested servings, in the ingredient unit')
+    own_amount = serializers.FloatField(allow_null=True, help_text='own stock converted into the ingredient unit, null if not in stock')
+    missing_amount = serializers.FloatField(allow_null=True)
+    expired = serializers.BooleanField(help_text='some of the stock used for the status is past its expiry date')
+    substitutes = RecipeAvailabilitySubstituteSerializer(many=True)
+
+
+class RecipeAvailabilitySummarySerializer(serializers.Serializer):
+    total = serializers.IntegerField(help_text='counted ingredients (no headers, no food without shopping)')
+    available = serializers.IntegerField(help_text='enough + substitute + combined')
+    enough = serializers.IntegerField()
+    substitute = serializers.IntegerField()
+    combined = serializers.IntegerField()
+    partial = serializers.IntegerField()
+    unknown = serializers.IntegerField()
+    missing = serializers.IntegerField()
+
+
+class RecipeAvailabilitySerializer(serializers.Serializer):
+    recipe_id = serializers.IntegerField()
+    servings = serializers.FloatField()
+    ingredients = RecipeAvailabilityIngredientSerializer(many=True)
+    summary = RecipeAvailabilitySummarySerializer()
+
+
+class RecipeAvailabilityOverviewSerializer(serializers.Serializer):
+    recipe_id = serializers.IntegerField()
+    summary = RecipeAvailabilitySummarySerializer()
+
+
 class FoodSimpleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Food

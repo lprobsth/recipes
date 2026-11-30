@@ -54,7 +54,7 @@ from rest_framework import decorators, status, viewsets
 from rest_framework import mixins
 from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError as DRFValidationError
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import MultiPartParser
 from rest_framework.renderers import JSONRenderer, TemplateHTMLRenderer, BaseRenderer
@@ -71,6 +71,7 @@ from cookbook.forms import ImportForm, ImportExportBase
 from cookbook.helper import recipe_url_import as helper
 from cookbook.helper.HelperFunctions import str2bool, safe_request
 from cookbook.helper.ai_helper import can_perform_ai_request, AiCallbackHandler, build_ai_request, strip_json_fences
+from cookbook.helper.recipe_availability_helper import RecipeAvailability, recipe_availability, visible_recipes
 from cookbook.helper.food_availability_helper import annotate_availability, get_availability, substitute_candidates_q, substitute_rules
 from cookbook.helper.batch_edit_helper import add_to_relation, remove_from_relation, remove_all_from_relation, set_relation
 from cookbook.helper.image_processing import handle_image
@@ -103,7 +104,7 @@ from cookbook.serializer import (AccessTokenSerializer, AutomationSerializer, Au
                                  BookmarkletImportListSerializer, BookmarkletImportSerializer,
                                  CookLogSerializer, CustomFilterSerializer,
                                  ExportLogSerializer, FoodInheritFieldSerializer, FoodSerializer,
-                                 FoodAvailabilitySerializer, FoodShoppingUpdateSerializer, FoodSimpleSerializer, GroupSerializer,
+                                 FoodAvailabilitySerializer, FoodShoppingUpdateSerializer, RecipeAvailabilityOverviewSerializer, RecipeAvailabilitySerializer, FoodSimpleSerializer, GroupSerializer,
                                  ImportLogSerializer, IngredientSerializer, IngredientSimpleSerializer,
                                  InviteLinkSerializer, KeywordSerializer, MealPlanSerializer, MealTypeSerializer,
                                  PropertySerializer, PropertyTypeSerializer,
@@ -1935,6 +1936,37 @@ class RecipeViewSet(LoggingMixin, viewsets.ModelViewSet, DeleteRelationMixing):
                 return Response(serializer.data)
 
         return Response(serializer.errors, 400)
+
+    @extend_schema(parameters=[OpenApiParameter(name='servings', description=_('Servings to check for (default: recipe servings).'), type=float)],
+                   responses=RecipeAvailabilitySerializer)
+    @decorators.action(detail=True, methods=['GET'], serializer_class=RecipeAvailabilitySerializer)
+    def availability(self, request, pk):
+        """Is there enough of each ingredient? Checked against the household's stock and "on hand" flags."""
+        recipe = self.get_object()
+        servings = request.query_params.get('servings', None)
+        try:
+            servings = float(servings) if servings not in (None, '') else None
+        except ValueError:
+            raise DRFValidationError({'servings': _('Must be a number.')})
+        if servings is not None and servings <= 0:
+            raise DRFValidationError({'servings': _('Must be greater than 0.')})
+        return Response(RecipeAvailabilitySerializer(recipe_availability(recipe, getattr(request, 'user_space', None), servings=servings)).data)
+
+    @extend_schema(parameters=[OpenApiParameter(name='ids', description=_('Comma separated recipe ids (max. 100).'), type=str, required=True)],
+                   responses=RecipeAvailabilityOverviewSerializer(many=True))
+    @decorators.action(detail=False, methods=['GET'], url_path='availability', url_name='availability-overview',
+                       serializer_class=RecipeAvailabilityOverviewSerializer, pagination_class=None)
+    def availability_overview(self, request):
+        """Availability summaries for several recipes at once (e.g. recipe cards), each at its default servings."""
+        try:
+            ids = [int(x) for x in request.query_params.get('ids', '').split(',') if x.strip()]
+        except ValueError:
+            raise DRFValidationError({'ids': _('Comma separated list of ids expected.')})
+        if len(ids) > 100:
+            raise DRFValidationError({'ids': _('At most 100 ids.')})
+        recipes = visible_recipes(request, ids)
+        results = RecipeAvailability(getattr(request, 'user_space', None)).for_recipes(recipes)
+        return Response(RecipeAvailabilityOverviewSerializer(results.values(), many=True).data)
 
     # TODO: refactor API to use post/put/delete or leave as put and change VUE to use list_recipe after creating
     # DRF only allows one action in a decorator action without overriding get_operation_id_base()
