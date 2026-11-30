@@ -1,4 +1,4 @@
-import {Food, Ingredient, Recipe, ShoppingListEntry, Unit} from "@/openapi";
+import {Food, Ingredient, Recipe, ShoppingListEntry, Unit, ShoppingPreviewIngredient} from "@/openapi";
 
 /**
  * enum of different options a shopping list can be grouped by
@@ -99,4 +99,8 @@ export type ShoppingDialogRecipeEntry = {
     food: Food|null,
     ingredient: Ingredient|null,
     checked: boolean,
+    /** stock-aware allocation from the shopping preview (what to buy) */
+    preview?: ShoppingPreviewIngredient,
+    /** the user changed the tick, so loading a new preview must not change it */
+    touched?: boolean,
 }

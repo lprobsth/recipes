@@ -193,6 +193,7 @@ models/PropertyType.ts
 models/Recipe.ts
 models/RecipeAvailability.ts
 models/RecipeAvailabilityIngredient.ts
+models/RecipeAvailabilityIngredientStatusEnum.ts
 models/RecipeAvailabilityOverview.ts
 models/RecipeAvailabilitySubstitute.ts
 models/RecipeAvailabilitySummary.ts
@@ -219,6 +220,11 @@ models/ShoppingListEntryBulk.ts
 models/ShoppingListEntryBulkCreate.ts
 models/ShoppingListEntrySimpleCreate.ts
 models/ShoppingListRecipe.ts
+models/ShoppingPreviewIngredient.ts
+models/ShoppingPreviewIngredientStatusEnum.ts
+models/ShoppingPreviewRecipe.ts
+models/ShoppingPreviewRecipeRequest.ts
+models/ShoppingPreviewRequest.ts
 models/SourceImportDuplicate.ts
 models/SourceImportFood.ts
 models/SourceImportIngredient.ts
@@ -231,7 +237,6 @@ models/SourceImportUnit.ts
 models/Space.ts
 models/SpaceNavTextColorEnum.ts
 models/SpaceThemeEnum.ts
-models/StatusEnum.ts
 models/Step.ts
 models/Storage.ts
 models/StripeCheckoutSessionRequest.ts

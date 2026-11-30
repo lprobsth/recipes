@@ -196,6 +196,8 @@ import type {
   ShoppingListEntryBulk,
   ShoppingListEntryBulkCreate,
   ShoppingListRecipe,
+  ShoppingPreviewRecipe,
+  ShoppingPreviewRequest,
   Space,
   Step,
   Storage,
@@ -579,6 +581,10 @@ import {
     ShoppingListEntryBulkCreateToJSON,
     ShoppingListRecipeFromJSON,
     ShoppingListRecipeToJSON,
+    ShoppingPreviewRecipeFromJSON,
+    ShoppingPreviewRecipeToJSON,
+    ShoppingPreviewRequestFromJSON,
+    ShoppingPreviewRequestToJSON,
     SpaceFromJSON,
     SpaceToJSON,
     StepFromJSON,
@@ -2315,6 +2321,10 @@ export interface ApiRecipeRelatedListRequest {
 export interface ApiRecipeRetrieveRequest {
     id: number;
     share?: string;
+}
+
+export interface ApiRecipeShoppingPreviewCreateRequest {
+    shoppingPreviewRequest: ShoppingPreviewRequest;
 }
 
 export interface ApiRecipeShoppingUpdateRequest {
@@ -18234,6 +18244,49 @@ export class ApiApi extends runtime.BaseAPI {
      */
     async apiRecipeRetrieve(requestParameters: ApiRecipeRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Recipe> {
         const response = await this.apiRecipeRetrieveRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * What would go on the shopping list for these recipes? Stock and open shopping list entries are shared, nothing is created.
+     */
+    async apiRecipeShoppingPreviewCreateRaw(requestParameters: ApiRecipeShoppingPreviewCreateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<ShoppingPreviewRecipe>>> {
+        if (requestParameters['shoppingPreviewRequest'] == null) {
+            throw new runtime.RequiredError(
+                'shoppingPreviewRequest',
+                'Required parameter "shoppingPreviewRequest" was null or undefined when calling apiRecipeShoppingPreviewCreate().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // ApiKeyAuth authentication
+        }
+
+
+        let urlPath = `/api/recipe/shopping-preview/`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: ShoppingPreviewRequestToJSON(requestParameters['shoppingPreviewRequest']),
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => jsonValue.map(ShoppingPreviewRecipeFromJSON));
+    }
+
+    /**
+     * What would go on the shopping list for these recipes? Stock and open shopping list entries are shared, nothing is created.
+     */
+    async apiRecipeShoppingPreviewCreate(requestParameters: ApiRecipeShoppingPreviewCreateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<ShoppingPreviewRecipe>> {
+        const response = await this.apiRecipeShoppingPreviewCreateRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

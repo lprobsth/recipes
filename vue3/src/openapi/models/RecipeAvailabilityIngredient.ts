@@ -13,13 +13,13 @@
  */
 
 import { mapValues } from '../runtime';
-import type { StatusEnum } from './StatusEnum';
+import type { RecipeAvailabilityIngredientStatusEnum } from './RecipeAvailabilityIngredientStatusEnum';
 import {
-    StatusEnumFromJSON,
-    StatusEnumFromJSONTyped,
-    StatusEnumToJSON,
-    StatusEnumToJSONTyped,
-} from './StatusEnum';
+    RecipeAvailabilityIngredientStatusEnumFromJSON,
+    RecipeAvailabilityIngredientStatusEnumFromJSONTyped,
+    RecipeAvailabilityIngredientStatusEnumToJSON,
+    RecipeAvailabilityIngredientStatusEnumToJSONTyped,
+} from './RecipeAvailabilityIngredientStatusEnum';
 import type { RecipeAvailabilitySubstitute } from './RecipeAvailabilitySubstitute';
 import {
     RecipeAvailabilitySubstituteFromJSON,
@@ -48,10 +48,10 @@ export interface RecipeAvailabilityIngredient {
     foodId: number;
     /**
      * 
-     * @type {StatusEnum}
+     * @type {RecipeAvailabilityIngredientStatusEnum}
      * @memberof RecipeAvailabilityIngredient
      */
-    status: StatusEnum;
+    status: RecipeAvailabilityIngredientStatusEnum;
     /**
      * amount needed for the requested servings, in the ingredient unit
      * @type {number}
@@ -113,7 +113,7 @@ export function RecipeAvailabilityIngredientFromJSONTyped(json: any, ignoreDiscr
         
         'ingredientId': json['ingredient_id'],
         'foodId': json['food_id'],
-        'status': StatusEnumFromJSON(json['status']),
+        'status': RecipeAvailabilityIngredientStatusEnumFromJSON(json['status']),
         'neededAmount': json['needed_amount'],
         'ownAmount': json['own_amount'],
         'missingAmount': json['missing_amount'],
@@ -135,7 +135,7 @@ export function RecipeAvailabilityIngredientToJSONTyped(value?: RecipeAvailabili
         
         'ingredient_id': value['ingredientId'],
         'food_id': value['foodId'],
-        'status': StatusEnumToJSON(value['status']),
+        'status': RecipeAvailabilityIngredientStatusEnumToJSON(value['status']),
         'needed_amount': value['neededAmount'],
         'own_amount': value['ownAmount'],
         'missing_amount': value['missingAmount'],
