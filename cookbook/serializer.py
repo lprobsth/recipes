@@ -39,7 +39,7 @@ from cookbook.models import (Automation, BookmarkletImport, Comment, CookLog, Cu
                              ExportLog, Food, FoodInheritField, ImportLog, Ingredient, InviteLink,
                              Keyword, MealPlan, MealType, NutritionInformation, Property,
                              PropertyType, Recipe, RecipeBook, RecipeBookEntry, RecipeImport,
-                             ShareLink, ShoppingListEntry, ShoppingListRecipe, Space,
+                             ShareLink, ShoppingListEntry, ShoppingListRecipe, Space, StockReservation,
                              Step, Storage, Supermarket, SupermarketCategory,
                              SupermarketCategoryRelation, Sync, SyncLog, Unit, UnitConversion,
                              UserFile, UserPreference, UserSpace, ViewLog, ConnectorConfig, SearchPreference, SearchFields, AiLog, AiProvider, ShoppingList,
@@ -1155,6 +1155,71 @@ class FoodSimpleSerializer(serializers.ModelSerializer):
     class Meta:
         model = Food
         fields = ('id', 'name', 'plural_name')
+
+
+class StockReservationSerializer(serializers.ModelSerializer):
+    """Stock promised to a recipe (read-only; created by the shopping dialog / meal plans, ended by finishing the recipe)."""
+    food = serializers.SerializerMethodField()
+    amount = serializers.FloatField()
+    unit_name = serializers.SerializerMethodField()
+    recipe_name = serializers.SerializerMethodField()
+    mealplan_date = serializers.SerializerMethodField()
+
+    @extend_schema_field(FoodSimpleSerializer)
+    def get_food(self, obj):
+        return {'id': obj.food.id, 'name': obj.food.name, 'plural_name': obj.food.plural_name}
+
+    @extend_schema_field(str)
+    def get_unit_name(self, obj):
+        return obj.unit.name if obj.unit else None
+
+    @extend_schema_field(str)
+    def get_recipe_name(self, obj):
+        return obj.recipe.name if obj.recipe else None
+
+    @extend_schema_field(serializers.DateField(allow_null=True))
+    def get_mealplan_date(self, obj):
+        return timezone.localtime(obj.mealplan.from_date).date() if obj.mealplan else None
+
+    class Meta:
+        model = StockReservation
+        fields = ('id', 'food', 'amount', 'unit_name', 'recipe', 'recipe_name', 'list_recipe', 'mealplan', 'mealplan_date', 'expires', 'created_at')
+        read_only_fields = fields
+
+
+class FinishCookingRequestSerializer(serializers.Serializer):
+    servings = serializers.FloatField(min_value=0.0001, required=False, allow_null=True, help_text='default: recipe servings')
+    used_ingredients = serializers.ListField(child=serializers.IntegerField(), help_text='ingredients that were used (ticked); only these are booked out')
+    dry_run = serializers.BooleanField(default=True, help_text='only return what would happen')
+    cook_log = serializers.BooleanField(default=False, help_text='also create a cook log')
+    rating = serializers.IntegerField(required=False, allow_null=True, min_value=0, max_value=5)
+    comment = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+
+
+class FinishCookingBookingSerializer(serializers.Serializer):
+    ingredient_id = serializers.IntegerField()
+    entry_id = serializers.IntegerField()
+    food_id = serializers.IntegerField()
+    food_name = serializers.CharField()
+    amount = serializers.FloatField(help_text='amount booked out, in the unit of the inventory entry')
+    unit_name = serializers.CharField(allow_null=True)
+    inventory_location = serializers.CharField()
+
+
+class FinishCookingMissingSerializer(serializers.Serializer):
+    ingredient_id = serializers.IntegerField()
+    food_id = serializers.IntegerField()
+    food_name = serializers.CharField()
+    amount = serializers.FloatField(help_text='used amount that could not be found in the pantry, in the ingredient unit')
+    unit_name = serializers.CharField(allow_null=True)
+
+
+class FinishCookingResponseSerializer(serializers.Serializer):
+    servings = serializers.FloatField()
+    done = serializers.BooleanField(help_text='false for a dry run')
+    bookings = FinishCookingBookingSerializer(many=True)
+    missing = FinishCookingMissingSerializer(many=True)
+    reservations = StockReservationSerializer(many=True, help_text='reservations that end')
 
 
 class FoodSerializer(UniqueFieldsMixin, WritableNestedModelSerializer, ExtendedRecipeMixin, OpenDataModelMixin, ValidateRecipeMixin):

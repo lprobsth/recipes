@@ -71,7 +71,8 @@ from cookbook.forms import ImportForm, ImportExportBase
 from cookbook.helper import recipe_url_import as helper
 from cookbook.helper.HelperFunctions import str2bool, safe_request
 from cookbook.helper.ai_helper import can_perform_ai_request, AiCallbackHandler, build_ai_request, strip_json_fences
-from cookbook.helper.shopping_allocation_helper import ShoppingAllocation, create_reservations, recipe_items
+from cookbook.helper.shopping_allocation_helper import ShoppingAllocation, active_reservations, create_reservations, recipe_items
+from cookbook.helper.finish_cooking_helper import FinishCooking
 from cookbook.helper.recipe_availability_helper import RecipeAvailability, recipe_availability, visible_recipes
 from cookbook.helper.food_availability_helper import annotate_availability, get_availability, substitute_candidates_q, substitute_rules
 from cookbook.helper.batch_edit_helper import add_to_relation, remove_from_relation, remove_all_from_relation, set_relation
@@ -105,7 +106,7 @@ from cookbook.serializer import (AccessTokenSerializer, AutomationSerializer, Au
                                  BookmarkletImportListSerializer, BookmarkletImportSerializer,
                                  CookLogSerializer, CustomFilterSerializer,
                                  ExportLogSerializer, FoodInheritFieldSerializer, FoodSerializer,
-                                 FoodAvailabilitySerializer, FoodShoppingUpdateSerializer, RecipeAvailabilityOverviewSerializer, RecipeAvailabilitySerializer, ShoppingPreviewRecipeSerializer, ShoppingPreviewRequestSerializer, FoodSimpleSerializer, GroupSerializer,
+                                 FoodAvailabilitySerializer, FoodShoppingUpdateSerializer, RecipeAvailabilityOverviewSerializer, RecipeAvailabilitySerializer, ShoppingPreviewRecipeSerializer, ShoppingPreviewRequestSerializer, FinishCookingRequestSerializer, FinishCookingResponseSerializer, StockReservationSerializer, FoodSimpleSerializer, GroupSerializer,
                                  ImportLogSerializer, IngredientSerializer, IngredientSimpleSerializer,
                                  InviteLinkSerializer, KeywordSerializer, MealPlanSerializer, MealTypeSerializer,
                                  PropertySerializer, PropertyTypeSerializer,
@@ -1989,6 +1990,28 @@ class RecipeViewSet(LoggingMixin, viewsets.ModelViewSet, DeleteRelationMixing):
         results = RecipeAvailability(getattr(request, 'user_space', None)).for_recipes(recipes)
         return Response(RecipeAvailabilityOverviewSerializer(results.values(), many=True).data)
 
+    @extend_schema(request=FinishCookingRequestSerializer, responses=FinishCookingResponseSerializer)
+    @decorators.action(detail=True, methods=['POST'], serializer_class=FinishCookingRequestSerializer)
+    def finish(self, request, pk):
+        """Finish cooking: books the used ingredients out of the pantry and ends the recipe's reservations (dry_run: only show it)."""
+        if self.request.space.demo:
+            raise PermissionDenied(detail='Not available in demo', code=None)
+        recipe = self.get_object()
+        data = FinishCookingRequestSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        v = data.validated_data
+        finish = FinishCooking(request, recipe, servings=v.get('servings'))
+        if v['dry_run']:
+            bookings, reservations, missing = finish.plan(v['used_ingredients'])
+        else:
+            cook_log = {'rating': v.get('rating'), 'comment': v.get('comment')} if v['cook_log'] else None
+            bookings, reservations, missing = finish.apply(v['used_ingredients'], cook_log=cook_log)
+        return Response(FinishCookingResponseSerializer({
+            'servings': finish.servings, 'done': not v['dry_run'], 'reservations': reservations,
+            'bookings': [{**b, 'entry_id': b['entry'].id, 'unit_name': b['unit'].name if b['unit'] else None} for b in bookings],
+            'missing': [{**m, 'unit_name': m['unit'].name if m['unit'] else None} for m in missing],
+        }).data)
+
     @extend_schema(request=ShoppingPreviewRequestSerializer, responses=ShoppingPreviewRecipeSerializer(many=True))
     @decorators.action(detail=False, methods=['POST'], url_path='shopping-preview', url_name='shopping-preview',
                        serializer_class=ShoppingPreviewRequestSerializer, pagination_class=None)
@@ -2312,6 +2335,31 @@ class PropertyViewSet(LoggingMixin, viewsets.ModelViewSet):
 @extend_schema_view(list=extend_schema(parameters=[
     OpenApiParameter(name='mealplan', description=_('Returns only entries associated with the given mealplan id'), type=int)
 ]))
+@extend_schema_view(list=extend_schema(parameters=[
+    OpenApiParameter(name='food_id', description=_('Only reservations of this food.'), type=int),
+    OpenApiParameter(name='recipe_id', description=_('Only reservations for this recipe.'), type=int),
+]))
+class StockReservationViewSet(LoggingMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.DestroyModelMixin, viewsets.GenericViewSet):
+    """Active stock reservations of the household. DELETE releases a reservation (it stays stored, but no longer counts)."""
+    queryset = StockReservation.objects
+    serializer_class = StockReservationSerializer
+    permission_classes = [CustomIsUser & CustomTokenHasReadWriteScope]
+    pagination_class = DefaultPagination
+
+    def get_queryset(self):
+        users = get_household_user_ids(getattr(self.request, 'user_space', None))
+        queryset = active_reservations(self.request.space, users).select_related('food', 'unit', 'recipe', 'mealplan')
+        if food_id := self.request.query_params.get('food_id'):
+            queryset = queryset.filter(food_id=food_id) if food_id.isdigit() else queryset.none()
+        if recipe_id := self.request.query_params.get('recipe_id'):
+            queryset = queryset.filter(recipe_id=recipe_id) if recipe_id.isdigit() else queryset.none()
+        return queryset
+
+    def perform_destroy(self, instance):
+        instance.released_at = timezone.now()
+        instance.save(update_fields=['released_at'])
+
+
 class ShoppingListRecipeViewSet(LoggingMixin, viewsets.ModelViewSet):
     queryset = ShoppingListRecipe.objects
     serializer_class = ShoppingListRecipeSerializer
