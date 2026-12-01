@@ -63,6 +63,7 @@ import {Step} from "@/openapi";
 import Instructions from "@/components/display/Instructions.vue";
 import Timer from "@/components/display/Timer.vue";
 import {useUserPreferenceStore} from "@/stores/UserPreferenceStore.ts";
+import {useStepTicks} from "@/composables/useRecipeTicks.ts";
 
 const step = defineModel<Step>({required: true})
 
@@ -79,7 +80,19 @@ const props = defineProps({
 })
 
 const timerRunning = ref(false)
-const stepChecked = ref(false)
+// step ticks come from the recipe view (kept per recipe, cleared by "reset ticks"), otherwise they are local
+const stepTicks = useStepTicks()
+const localStepChecked = ref(false)
+const stepChecked = computed({
+    get: () => stepTicks && step.value.id != undefined ? stepTicks.has(step.value.id) : localStepChecked.value,
+    set: (value: boolean) => {
+        if (stepTicks && step.value.id != undefined) {
+            value ? stepTicks.add(step.value.id) : stepTicks.delete(step.value.id)
+        } else {
+            localStepChecked.value = value
+        }
+    },
+})
 
 const hasDetails = computed(() => {
     return step.value.ingredients.length > 0 || (step.value.instruction != undefined && step.value.instruction.length > 0) || step.value.stepRecipeData != undefined || step.value.file != undefined

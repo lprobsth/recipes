@@ -33,6 +33,10 @@ models/ExportLog.ts
 models/ExportRequest.ts
 models/FdcQuery.ts
 models/FdcQueryFoods.ts
+models/FinishCookingBooking.ts
+models/FinishCookingMissing.ts
+models/FinishCookingRequest.ts
+models/FinishCookingResponse.ts
 models/Food.ts
 models/FoodAvailability.ts
 models/FoodBatchUpdate.ts
@@ -123,6 +127,7 @@ models/PaginatedShoppingListList.ts
 models/PaginatedShoppingListRecipeList.ts
 models/PaginatedSpaceList.ts
 models/PaginatedStepList.ts
+models/PaginatedStockReservationList.ts
 models/PaginatedStorageList.ts
 models/PaginatedSupermarketCategoryList.ts
 models/PaginatedSupermarketCategoryRelationList.ts
@@ -225,6 +230,9 @@ models/ShoppingPreviewIngredientStatusEnum.ts
 models/ShoppingPreviewRecipe.ts
 models/ShoppingPreviewRecipeRequest.ts
 models/ShoppingPreviewRequest.ts
+models/ShoppingPreviewSubstitute.ts
+models/ShoppingPreviewSubstituteOption.ts
+models/ShoppingSubstitution.ts
 models/SourceImportDuplicate.ts
 models/SourceImportFood.ts
 models/SourceImportIngredient.ts
@@ -238,6 +246,7 @@ models/Space.ts
 models/SpaceNavTextColorEnum.ts
 models/SpaceThemeEnum.ts
 models/Step.ts
+models/StockReservation.ts
 models/Storage.ts
 models/StripeCheckoutSessionRequest.ts
 models/StripeCheckoutSessionResponse.ts

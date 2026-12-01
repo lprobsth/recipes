@@ -33,6 +33,8 @@ import type {
   ExportLog,
   ExportRequest,
   FdcQuery,
+  FinishCookingRequest,
+  FinishCookingResponse,
   Food,
   FoodBatchUpdate,
   FoodAvailability,
@@ -107,6 +109,7 @@ import type {
   PaginatedShoppingListRecipeList,
   PaginatedSpaceList,
   PaginatedStepList,
+  PaginatedStockReservationList,
   PaginatedStorageList,
   PaginatedSupermarketCategoryList,
   PaginatedSupermarketCategoryRelationList,
@@ -200,6 +203,7 @@ import type {
   ShoppingPreviewRequest,
   Space,
   Step,
+  StockReservation,
   Storage,
   StripeCheckoutSessionRequest,
   StripeCheckoutSessionResponse,
@@ -255,6 +259,10 @@ import {
     ExportRequestToJSON,
     FdcQueryFromJSON,
     FdcQueryToJSON,
+    FinishCookingRequestFromJSON,
+    FinishCookingRequestToJSON,
+    FinishCookingResponseFromJSON,
+    FinishCookingResponseToJSON,
     FoodFromJSON,
     FoodToJSON,
     FoodBatchUpdateFromJSON,
@@ -403,6 +411,8 @@ import {
     PaginatedSpaceListToJSON,
     PaginatedStepListFromJSON,
     PaginatedStepListToJSON,
+    PaginatedStockReservationListFromJSON,
+    PaginatedStockReservationListToJSON,
     PaginatedStorageListFromJSON,
     PaginatedStorageListToJSON,
     PaginatedSupermarketCategoryListFromJSON,
@@ -589,6 +599,8 @@ import {
     SpaceToJSON,
     StepFromJSON,
     StepToJSON,
+    StockReservationFromJSON,
+    StockReservationToJSON,
     StorageFromJSON,
     StorageToJSON,
     StripeCheckoutSessionRequestFromJSON,
@@ -2202,6 +2214,11 @@ export interface ApiRecipeDestroyRequest {
     id: number;
 }
 
+export interface ApiRecipeFinishCreateRequest {
+    id: number;
+    finishCookingRequest: FinishCookingRequest;
+}
+
 export interface ApiRecipeFromSourceCreateRequest {
     recipeFromSource?: RecipeFromSource;
 }
@@ -2450,6 +2467,11 @@ export interface ApiShoppingListRecipePartialUpdateRequest {
     patchedShoppingListRecipe?: Omit<PatchedShoppingListRecipe, 'recipeData'|'mealPlanData'|'createdBy'>;
 }
 
+export interface ApiShoppingListRecipeReserveCreateRequest {
+    id: number;
+    shoppingPreviewRequest: ShoppingPreviewRequest;
+}
+
 export interface ApiShoppingListRecipeRetrieveRequest {
     id: number;
 }
@@ -2518,6 +2540,22 @@ export interface ApiStepRetrieveRequest {
 export interface ApiStepUpdateRequest {
     id: number;
     step: Omit<Step, 'instructionsMarkdown'|'stepRecipeData'|'numrecipe'>;
+}
+
+export interface ApiStockReservationDestroyRequest {
+    id: number;
+}
+
+export interface ApiStockReservationListRequest {
+    foodId?: number;
+    mealplan?: number;
+    page?: number;
+    pageSize?: number;
+    recipeId?: number;
+}
+
+export interface ApiStockReservationRetrieveRequest {
+    id: number;
 }
 
 export interface ApiStorageCascadingListRequest {
@@ -17316,6 +17354,57 @@ export class ApiApi extends runtime.BaseAPI {
     }
 
     /**
+     * Finish cooking: books the used ingredients out of the pantry and ends the recipe\'s reservations (dry_run: only show it).
+     */
+    async apiRecipeFinishCreateRaw(requestParameters: ApiRecipeFinishCreateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<FinishCookingResponse>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling apiRecipeFinishCreate().'
+            );
+        }
+
+        if (requestParameters['finishCookingRequest'] == null) {
+            throw new runtime.RequiredError(
+                'finishCookingRequest',
+                'Required parameter "finishCookingRequest" was null or undefined when calling apiRecipeFinishCreate().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // ApiKeyAuth authentication
+        }
+
+
+        let urlPath = `/api/recipe/{id}/finish/`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: FinishCookingRequestToJSON(requestParameters['finishCookingRequest']),
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => FinishCookingResponseFromJSON(jsonValue));
+    }
+
+    /**
+     * Finish cooking: books the used ingredients out of the pantry and ends the recipe\'s reservations (dry_run: only show it).
+     */
+    async apiRecipeFinishCreate(requestParameters: ApiRecipeFinishCreateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<FinishCookingResponse> {
+        const response = await this.apiRecipeFinishCreateRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * logs request counts to redis cache total/per user/
      */
     async apiRecipeFlatListRaw(initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<RecipeFlat>>> {
@@ -19541,6 +19630,57 @@ export class ApiApi extends runtime.BaseAPI {
     }
 
     /**
+     * Reserves the stock that covers the ingredients of this shopping list recipe (own stock and chosen substitutes). Same request as the shopping preview; replaces earlier reservations of this shopping list recipe.
+     */
+    async apiShoppingListRecipeReserveCreateRaw(requestParameters: ApiShoppingListRecipeReserveCreateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<Array<ShoppingPreviewRecipe>>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling apiShoppingListRecipeReserveCreate().'
+            );
+        }
+
+        if (requestParameters['shoppingPreviewRequest'] == null) {
+            throw new runtime.RequiredError(
+                'shoppingPreviewRequest',
+                'Required parameter "shoppingPreviewRequest" was null or undefined when calling apiShoppingListRecipeReserveCreate().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // ApiKeyAuth authentication
+        }
+
+
+        let urlPath = `/api/shopping-list-recipe/{id}/reserve/`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: ShoppingPreviewRequestToJSON(requestParameters['shoppingPreviewRequest']),
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => jsonValue.map(ShoppingPreviewRecipeFromJSON));
+    }
+
+    /**
+     * Reserves the stock that covers the ingredients of this shopping list recipe (own stock and chosen substitutes). Same request as the shopping preview; replaces earlier reservations of this shopping list recipe.
+     */
+    async apiShoppingListRecipeReserveCreate(requestParameters: ApiShoppingListRecipeReserveCreateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<ShoppingPreviewRecipe>> {
+        const response = await this.apiShoppingListRecipeReserveCreateRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
      * logs request counts to redis cache total/per user/
      */
     async apiShoppingListRecipeRetrieveRaw(requestParameters: ApiShoppingListRecipeRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ShoppingListRecipe>> {
@@ -20221,6 +20361,140 @@ export class ApiApi extends runtime.BaseAPI {
      */
     async apiStepUpdate(requestParameters: ApiStepUpdateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Step> {
         const response = await this.apiStepUpdateRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Active stock reservations of the household. DELETE releases a reservation (it stays stored, but no longer counts).
+     */
+    async apiStockReservationDestroyRaw(requestParameters: ApiStockReservationDestroyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<void>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling apiStockReservationDestroy().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // ApiKeyAuth authentication
+        }
+
+
+        let urlPath = `/api/stock-reservation/{id}/`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'DELETE',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.VoidApiResponse(response);
+    }
+
+    /**
+     * Active stock reservations of the household. DELETE releases a reservation (it stays stored, but no longer counts).
+     */
+    async apiStockReservationDestroy(requestParameters: ApiStockReservationDestroyRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<void> {
+        await this.apiStockReservationDestroyRaw(requestParameters, initOverrides);
+    }
+
+    /**
+     * Active stock reservations of the household. DELETE releases a reservation (it stays stored, but no longer counts).
+     */
+    async apiStockReservationListRaw(requestParameters: ApiStockReservationListRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<PaginatedStockReservationList>> {
+        const queryParameters: any = {};
+
+        if (requestParameters['foodId'] != null) {
+            queryParameters['food_id'] = requestParameters['foodId'];
+        }
+
+        if (requestParameters['mealplan'] != null) {
+            queryParameters['mealplan'] = requestParameters['mealplan'];
+        }
+
+        if (requestParameters['page'] != null) {
+            queryParameters['page'] = requestParameters['page'];
+        }
+
+        if (requestParameters['pageSize'] != null) {
+            queryParameters['page_size'] = requestParameters['pageSize'];
+        }
+
+        if (requestParameters['recipeId'] != null) {
+            queryParameters['recipe_id'] = requestParameters['recipeId'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // ApiKeyAuth authentication
+        }
+
+
+        let urlPath = `/api/stock-reservation/`;
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => PaginatedStockReservationListFromJSON(jsonValue));
+    }
+
+    /**
+     * Active stock reservations of the household. DELETE releases a reservation (it stays stored, but no longer counts).
+     */
+    async apiStockReservationList(requestParameters: ApiStockReservationListRequest = {}, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<PaginatedStockReservationList> {
+        const response = await this.apiStockReservationListRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * Active stock reservations of the household. DELETE releases a reservation (it stays stored, but no longer counts).
+     */
+    async apiStockReservationRetrieveRaw(requestParameters: ApiStockReservationRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<StockReservation>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling apiStockReservationRetrieve().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.apiKey) {
+            headerParameters["Authorization"] = await this.configuration.apiKey("Authorization"); // ApiKeyAuth authentication
+        }
+
+
+        let urlPath = `/api/stock-reservation/{id}/`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response, (jsonValue) => StockReservationFromJSON(jsonValue));
+    }
+
+    /**
+     * Active stock reservations of the household. DELETE releases a reservation (it stays stored, but no longer counts).
+     */
+    async apiStockReservationRetrieve(requestParameters: ApiStockReservationRetrieveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<StockReservation> {
+        const response = await this.apiStockReservationRetrieveRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

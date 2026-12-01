@@ -13,6 +13,20 @@
  */
 
 import { mapValues } from '../runtime';
+import type { ShoppingPreviewSubstitute } from './ShoppingPreviewSubstitute';
+import {
+    ShoppingPreviewSubstituteFromJSON,
+    ShoppingPreviewSubstituteFromJSONTyped,
+    ShoppingPreviewSubstituteToJSON,
+    ShoppingPreviewSubstituteToJSONTyped,
+} from './ShoppingPreviewSubstitute';
+import type { ShoppingPreviewSubstituteOption } from './ShoppingPreviewSubstituteOption';
+import {
+    ShoppingPreviewSubstituteOptionFromJSON,
+    ShoppingPreviewSubstituteOptionFromJSONTyped,
+    ShoppingPreviewSubstituteOptionToJSON,
+    ShoppingPreviewSubstituteOptionToJSONTyped,
+} from './ShoppingPreviewSubstituteOption';
 import type { ShoppingPreviewIngredientStatusEnum } from './ShoppingPreviewIngredientStatusEnum';
 import {
     ShoppingPreviewIngredientStatusEnumFromJSON,
@@ -64,17 +78,35 @@ export interface ShoppingPreviewIngredient {
      */
     onListAmount: number;
     /**
-     * needs of other open recipes on the shopping list (and earlier recipes of this request)
+     * stock reserved for other recipes (and earlier recipes of this request)
      * @type {number}
      * @memberof ShoppingPreviewIngredient
      */
-    claimedAmount: number;
+    reservedAmount: number;
     /**
      * amount to put on the shopping list
      * @type {number}
      * @memberof ShoppingPreviewIngredient
      */
     toBuyAmount: number;
+    /**
+     * own stock that gets reserved for this ingredient
+     * @type {number}
+     * @memberof ShoppingPreviewIngredient
+     */
+    reserveAmount: number;
+    /**
+     * chosen substitute and the amount it covers
+     * @type {ShoppingPreviewSubstitute}
+     * @memberof ShoppingPreviewIngredient
+     */
+    substitute: ShoppingPreviewSubstitute | null;
+    /**
+     * substitutes with free stock, in the ingredient unit
+     * @type {Array<ShoppingPreviewSubstituteOption>}
+     * @memberof ShoppingPreviewIngredient
+     */
+    substituteOptions: Array<ShoppingPreviewSubstituteOption>;
 }
 
 
@@ -89,8 +121,11 @@ export function instanceOfShoppingPreviewIngredient(value: object): value is Sho
     if (!('neededAmount' in value) || value['neededAmount'] === undefined) return false;
     if (!('stockAmount' in value) || value['stockAmount'] === undefined) return false;
     if (!('onListAmount' in value) || value['onListAmount'] === undefined) return false;
-    if (!('claimedAmount' in value) || value['claimedAmount'] === undefined) return false;
+    if (!('reservedAmount' in value) || value['reservedAmount'] === undefined) return false;
     if (!('toBuyAmount' in value) || value['toBuyAmount'] === undefined) return false;
+    if (!('reserveAmount' in value) || value['reserveAmount'] === undefined) return false;
+    if (!('substitute' in value) || value['substitute'] === undefined) return false;
+    if (!('substituteOptions' in value) || value['substituteOptions'] === undefined) return false;
     return true;
 }
 
@@ -110,8 +145,11 @@ export function ShoppingPreviewIngredientFromJSONTyped(json: any, ignoreDiscrimi
         'neededAmount': json['needed_amount'],
         'stockAmount': json['stock_amount'],
         'onListAmount': json['on_list_amount'],
-        'claimedAmount': json['claimed_amount'],
+        'reservedAmount': json['reserved_amount'],
         'toBuyAmount': json['to_buy_amount'],
+        'reserveAmount': json['reserve_amount'],
+        'substitute': ShoppingPreviewSubstituteFromJSON(json['substitute']),
+        'substituteOptions': ((json['substitute_options'] as Array<any>).map(ShoppingPreviewSubstituteOptionFromJSON)),
     };
 }
 
@@ -132,8 +170,11 @@ export function ShoppingPreviewIngredientToJSONTyped(value?: ShoppingPreviewIngr
         'needed_amount': value['neededAmount'],
         'stock_amount': value['stockAmount'],
         'on_list_amount': value['onListAmount'],
-        'claimed_amount': value['claimedAmount'],
+        'reserved_amount': value['reservedAmount'],
         'to_buy_amount': value['toBuyAmount'],
+        'reserve_amount': value['reserveAmount'],
+        'substitute': ShoppingPreviewSubstituteToJSON(value['substitute']),
+        'substitute_options': ((value['substituteOptions'] as Array<any>).map(ShoppingPreviewSubstituteOptionToJSON)),
     };
 }
 

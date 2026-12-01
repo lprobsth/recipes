@@ -13,6 +13,14 @@
  */
 
 import { mapValues } from '../runtime';
+import type { ShoppingSubstitution } from './ShoppingSubstitution';
+import {
+    ShoppingSubstitutionFromJSON,
+    ShoppingSubstitutionFromJSONTyped,
+    ShoppingSubstitutionToJSON,
+    ShoppingSubstitutionToJSONTyped,
+} from './ShoppingSubstitution';
+
 /**
  * 
  * @export
@@ -31,6 +39,12 @@ export interface ShoppingPreviewRecipeRequest {
      * @memberof ShoppingPreviewRecipeRequest
      */
     servings: number;
+    /**
+     * 
+     * @type {Array<ShoppingSubstitution>}
+     * @memberof ShoppingPreviewRecipeRequest
+     */
+    substitutions?: Array<ShoppingSubstitution>;
 }
 
 /**
@@ -53,6 +67,7 @@ export function ShoppingPreviewRecipeRequestFromJSONTyped(json: any, ignoreDiscr
         
         'id': json['id'] == null ? undefined : json['id'],
         'servings': json['servings'],
+        'substitutions': json['substitutions'] == null ? undefined : ((json['substitutions'] as Array<any>).map(ShoppingSubstitutionFromJSON)),
     };
 }
 
@@ -69,6 +84,7 @@ export function ShoppingPreviewRecipeRequestToJSONTyped(value?: ShoppingPreviewR
         
         'id': value['id'],
         'servings': value['servings'],
+        'substitutions': value['substitutions'] == null ? undefined : ((value['substitutions'] as Array<any>).map(ShoppingSubstitutionToJSON)),
     };
 }
 

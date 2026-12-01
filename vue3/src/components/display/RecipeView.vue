@@ -151,6 +151,16 @@
             <step-view v-model="recipe.steps[index]" :step-number="index+1" :ingredientFactor="ingredientFactor"></step-view>
         </v-card>
 
+        <v-card class="mt-1 d-print-none" v-if="useUserPreferenceStore().isAuthenticated">
+            <v-card-actions>
+                <v-btn variant="outlined" prepend-icon="fa-solid fa-rotate-left" @click="resetTicks()">{{ $t('ResetTicks') }}</v-btn>
+                <v-spacer></v-spacer>
+                <v-btn color="success" variant="flat" prepend-icon="fa-solid fa-check" @click="finishDialog = true">{{ $t('FinishCooking') }}</v-btn>
+            </v-card-actions>
+            <finish-cooking-dialog v-model="finishDialog" :recipe="recipe" :servings="Number(servings)" :ticked="finishDialog ? tickedIngredientIds() : []"
+                                   @finished="onFinished()"></finish-cooking-dialog>
+        </v-card>
+
         <property-view v-model="recipe" :ingredientFactor="ingredientFactor"></property-view>
 
         <v-card class="mt-2">
@@ -225,6 +235,8 @@ import RecipeScalingDialog from "@/components/dialogs/RecipeScalingDialog.vue";
 import VModelSelect from "@/components/inputs/VModelSelect.vue";
 import RecipeAvailabilityChip from "@/components/display/RecipeAvailabilityChip.vue";
 import {useRecipeAvailability} from "@/composables/useRecipeAvailability.ts";
+import {useRecipeTicks} from "@/composables/useRecipeTicks.ts";
+import FinishCookingDialog from "@/components/dialogs/FinishCookingDialog.vue";
 
 const {request, release} = useWakeLock()
 const {doAiImport, fileApiLoading} = useFileApi()
@@ -238,7 +250,16 @@ const props = defineProps<{
 const servings = ref(props.servings ?? recipe.value.servings ?? 1)
 
 // amount-aware availability of the ingredients for the selected servings (provided to the ingredient tables)
-const {availability} = useRecipeAvailability(recipe, computed(() => Number(servings.value)))
+const {availability, reload: reloadAvailability} = useRecipeAvailability(recipe, computed(() => Number(servings.value)))
+
+// ticks while cooking (kept per recipe in the browser) and "finish cooking"
+const {tickedIngredientIds, reset: resetTicks} = useRecipeTicks(recipe)
+const finishDialog = ref(false)
+
+function onFinished() {
+    resetTicks()
+    reloadAvailability()
+}
 const showFullRecipeName = ref(false)
 
 const selectedAiProvider = ref<undefined | AiProvider>(useUserPreferenceStore().activeSpace.aiDefaultProvider)

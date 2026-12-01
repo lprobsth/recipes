@@ -23,6 +23,13 @@
                                         <template v-if="e.food"> {{ ingredientToFoodString(e.ingredient, ingredientFactor) }}</template>
                                         <div v-if="previewText(e)" class="text-caption text-medium-emphasis">{{ previewText(e) }}</div>
                                         <food-availability-icon v-else :food="e.food" show-label class="ms-1"></food-availability-icon>
+                                        <div v-if="substituteOptions(e).length > 0" class="mt-1">
+                                            <span class="text-caption text-medium-emphasis me-1">{{ $t('UseSubstitute') }}:</span>
+                                            <v-chip v-for="o in substituteOptions(e)" :key="o.foodId" size="x-small" class="me-1" label color="info"
+                                                    :variant="e.substituteId == o.foodId ? 'flat' : 'outlined'" @click.stop="toggleSubstitute(e, o.foodId)">
+                                                {{ o.name }} ({{ $t('FreeAmount', {amount: formatAvailabilityAmount(o.freeAmount, e.unit)}) }})
+                                            </v-chip>
+                                        </div>
                                     </td>
                                 </tr>
                                 </tbody>
@@ -154,8 +161,7 @@ function loadPreview() {
         return
     }
     const current = ++previewRequest
-    const recipes = dialogRecipes.value.map(r => ({id: r.recipe.id!, servings: ingredientFactor.value * (r.recipe.servings || 1)}))
-    new ApiApi().apiRecipeShoppingPreviewCreate({shoppingPreviewRequest: {recipes: recipes}}).then(results => {
+    new ApiApi().apiRecipeShoppingPreviewCreate({shoppingPreviewRequest: {recipes: previewRecipes()}}).then(results => {
         if (current != previewRequest) {
             return
         }
@@ -167,6 +173,34 @@ function loadPreview() {
     }).catch(err => {
         useMessageStore().addError(ErrorMessageType.FETCH_ERROR, err)
     })
+}
+
+/**
+ * recipes of the dialog with servings and chosen substitutes, for preview and reservation
+ */
+function previewRecipes() {
+    return dialogRecipes.value.map(r => ({
+        id: r.recipe.id!,
+        servings: ingredientFactor.value * (r.recipe.servings || 1),
+        substitutions: r.entries.filter(e => e.substituteId && e.ingredient?.id).map(e => ({ingredientId: e.ingredient!.id!, foodId: e.substituteId!})),
+    }))
+}
+
+/**
+ * substitutes with free stock that can be chosen for a row (only while something is missing, or one is chosen)
+ */
+function substituteOptions(e: ShoppingDialogRecipeEntry) {
+    const p = e.preview
+    if (!considerStock.value || !p || (p.status == 'enough' && !e.substituteId)) {
+        return []
+    }
+    return p.substituteOptions
+}
+
+function toggleSubstitute(e: ShoppingDialogRecipeEntry, foodId: number) {
+    e.substituteId = e.substituteId == foodId ? undefined : foodId
+    e.touched = false
+    loadPreview()
 }
 
 /**
@@ -207,7 +241,8 @@ function previewText(e: ShoppingDialogRecipeEntry) {
     const parts = []
     if (p.stockAmount > 0) parts.push(t('ShopStock', {amount: formatAvailabilityAmount(p.stockAmount, unit)}))
     if (p.onListAmount > 0) parts.push(t('ShopOnList', {amount: formatAvailabilityAmount(p.onListAmount, unit)}))
-    if (p.claimedAmount > 0 && parts.length > 0) parts.push(t('ShopClaimed', {amount: formatAvailabilityAmount(p.claimedAmount, unit)}))
+    if (p.reservedAmount > 0 && parts.length > 0) parts.push(t('ShopReserved', {amount: formatAvailabilityAmount(p.reservedAmount, unit)}))
+    if (p.substitute) parts.push(t('ShopFromSubstitute', {amount: formatAvailabilityAmount(p.substitute.amount, unit), food: p.substitute.name}))
     if (p.status == 'unknown') {
         return t('AvailUnknown', {unit: unit?.name ?? '–'})
     }
@@ -275,6 +310,14 @@ function createShoppingListRecipe() {
 
     api.apiShoppingListRecipeCreate({shoppingListRecipe: shoppingListRecipe}).then(slr => {
         api.apiShoppingListRecipeBulkCreateEntriesCreate({id: slr.id!, shoppingListEntryBulkCreate: shoppingListEntries}).then(r => {
+            if (considerStock.value && useUserPreferenceStore().isAuthenticated) {
+                // reserve the stock (and chosen substitutes) this recipe uses, so later recipes don't count it again;
+                // rows that are covered by stock but bought anyway don't reserve
+                const skipIngredients = dialogRecipes.value.flatMap(dr => dr.entries)
+                    .filter(e => e.checked && e.preview?.status == 'enough' && e.ingredient?.id).map(e => e.ingredient!.id!)
+                return api.apiShoppingListRecipeReserveCreate({id: slr.id!, shoppingPreviewRequest: {recipes: previewRecipes(), skipIngredients: skipIngredients}})
+            }
+        }).then(() => {
             useMessageStore().addPreparedMessage(PreparedMessage.CREATE_SUCCESS)
             dialog.value = false
             emit('created')

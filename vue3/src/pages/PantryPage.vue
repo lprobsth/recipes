@@ -82,6 +82,11 @@
                 </v-card>
             </v-col>
         </v-row>
+        <v-row>
+            <v-col cols="12">
+                <stock-reservations-card :food="food"></stock-reservations-card>
+            </v-col>
+        </v-row>
     </v-container>
 
 </template>
@@ -101,6 +106,7 @@ import {useUserPreferenceStore} from "@/stores/UserPreferenceStore.ts";
 import PantryBookingDialog from "@/components/dialogs/PantryBookingDialog.vue";
 import ModelSelect from "@/components/inputs/ModelSelect.vue";
 import VModelSelect from "@/components/inputs/VModelSelect.vue";
+import StockReservationsCard from "@/components/display/StockReservationsCard.vue";
 
 const {t} = useI18n()
 

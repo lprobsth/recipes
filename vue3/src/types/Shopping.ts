@@ -103,4 +103,6 @@ export type ShoppingDialogRecipeEntry = {
     preview?: ShoppingPreviewIngredient,
     /** the user changed the tick, so loading a new preview must not change it */
     touched?: boolean,
+    /** chosen substitute (food id) whose free stock covers (part of) this ingredient */
+    substituteId?: number,
 }

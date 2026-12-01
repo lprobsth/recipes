@@ -33,6 +33,12 @@ export interface ShoppingPreviewRequest {
      * @memberof ShoppingPreviewRequest
      */
     recipes: Array<ShoppingPreviewRecipeRequest>;
+    /**
+     * reserve: ingredients that are bought in full anyway, so their stock is not reserved
+     * @type {Array<number>}
+     * @memberof ShoppingPreviewRequest
+     */
+    skipIngredients?: Array<number>;
 }
 
 /**
@@ -54,6 +60,7 @@ export function ShoppingPreviewRequestFromJSONTyped(json: any, ignoreDiscriminat
     return {
         
         'recipes': ((json['recipes'] as Array<any>).map(ShoppingPreviewRecipeRequestFromJSON)),
+        'skipIngredients': json['skip_ingredients'] == null ? undefined : json['skip_ingredients'],
     };
 }
 
@@ -69,6 +76,7 @@ export function ShoppingPreviewRequestToJSONTyped(value?: ShoppingPreviewRequest
     return {
         
         'recipes': ((value['recipes'] as Array<any>).map(ShoppingPreviewRecipeRequestToJSON)),
+        'skip_ingredients': value['skipIngredients'],
     };
 }
 
