@@ -1097,18 +1097,38 @@ class RecipeAvailabilityOverviewSerializer(serializers.Serializer):
     summary = RecipeAvailabilitySummarySerializer()
 
 
+class ShoppingSubstitutionSerializer(serializers.Serializer):
+    ingredient_id = serializers.IntegerField()
+    food_id = serializers.IntegerField(help_text='substitute whose free stock covers (part of) the ingredient')
+
+
 class ShoppingPreviewRecipeRequestSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     servings = serializers.FloatField(min_value=0.0001)
+    substitutions = ShoppingSubstitutionSerializer(many=True, required=False, default=list)
 
 
 class ShoppingPreviewRequestSerializer(serializers.Serializer):
     recipes = ShoppingPreviewRecipeRequestSerializer(many=True, help_text='recipes in the order they are added (main recipe first)')
+    skip_ingredients = serializers.ListField(child=serializers.IntegerField(), required=False, default=list,
+                                             help_text='reserve: ingredients that are bought in full anyway, so their stock is not reserved')
 
     def validate_recipes(self, value):
         if not value or len(value) > 20:
             raise ValidationError(_('Between 1 and 20 recipes expected.'))
         return value
+
+
+class ShoppingPreviewSubstituteSerializer(serializers.Serializer):
+    food_id = serializers.IntegerField()
+    name = serializers.CharField()
+    amount = serializers.FloatField()
+
+
+class ShoppingPreviewSubstituteOptionSerializer(serializers.Serializer):
+    food_id = serializers.IntegerField()
+    name = serializers.CharField()
+    free_amount = serializers.FloatField()
 
 
 class ShoppingPreviewIngredientSerializer(serializers.Serializer):
@@ -1118,8 +1138,11 @@ class ShoppingPreviewIngredientSerializer(serializers.Serializer):
     needed_amount = serializers.FloatField(help_text='amount needed for the requested servings, in the ingredient unit')
     stock_amount = serializers.FloatField(help_text='household stock converted into the ingredient unit')
     on_list_amount = serializers.FloatField(help_text='open shopping list entries converted into the ingredient unit')
-    claimed_amount = serializers.FloatField(help_text='needs of other open recipes on the shopping list (and earlier recipes of this request)')
+    reserved_amount = serializers.FloatField(help_text='stock reserved for other recipes (and earlier recipes of this request)')
     to_buy_amount = serializers.FloatField(help_text='amount to put on the shopping list')
+    reserve_amount = serializers.FloatField(help_text='own stock that gets reserved for this ingredient')
+    substitute = ShoppingPreviewSubstituteSerializer(allow_null=True, help_text='chosen substitute and the amount it covers')
+    substitute_options = ShoppingPreviewSubstituteOptionSerializer(many=True, help_text='substitutes with free stock, in the ingredient unit')
 
 
 class ShoppingPreviewRecipeSerializer(serializers.Serializer):

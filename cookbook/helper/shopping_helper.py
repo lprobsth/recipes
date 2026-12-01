@@ -142,22 +142,26 @@ class RecipeShoppingEditor():
                     querysets.append(self.get_recipe_ingredients(r.id, exclude_onhand=exclude_onhand).exclude(food__recipe__in=related))
             else:
                 querysets.append(self.get_recipe_ingredients(self.recipe.id, exclude_onhand=exclude_onhand))
-            # with "exclude food on hand" only the part that isn't in stock yet goes on the list
-            amounts = self._stock_aware_amounts(querysets) if exclude_onhand else None
+            # with "exclude food on hand" only the part that isn't in stock yet goes on the list, and the used stock is reserved
+            amounts, allocation = self._stock_aware_amounts(querysets) if exclude_onhand else (None, None)
             for qs in querysets:
                 self._add_ingredients(qs, amounts=amounts)
+            if allocation:
+                from cookbook.helper.shopping_allocation_helper import create_reservations
+                create_reservations(allocation, user=self.created_by, space=self.space, recipe=self.recipe,
+                                    list_recipe=self._shopping_list_recipe, mealplan=self.mealplan)
 
         return True
 
     def _stock_aware_amounts(self, querysets):
-        """{ingredient id: amount to buy, or None to skip} from the shared stock allocation (see shopping_allocation_helper)."""
+        """({ingredient id: amount to buy, or None to skip}, allocation results) from the shared stock allocation (see shopping_allocation_helper)."""
         from cookbook.helper.shopping_allocation_helper import ENOUGH, IGNORED, ONHAND, ShoppingAllocation
 
         factor = self._servings_factor
         items = [(i, factor) for qs in querysets for i in qs.select_related('food', 'food__space', 'unit') if i.food]
         owner_user_space = self.created_by.userspace_set.filter(space=self.space).first()
         results = ShoppingAllocation(owner_user_space, exclude_shopping_list_recipe=self._shopping_list_recipe).allocate(items)
-        return {r['ingredient_id']: (None if r['status'] in (ENOUGH, ONHAND, IGNORED) else r['to_buy_amount']) for r in results}
+        return {r['ingredient_id']: (None if r['status'] in (ENOUGH, ONHAND, IGNORED) else r['to_buy_amount']) for r in results}, results
 
     def add(self, **kwargs):
         return

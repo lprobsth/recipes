@@ -1430,6 +1430,36 @@ class InventoryLog(models.Model, PermissionModelMixin):
         ordering = ('created_at',)
 
 
+class StockReservation(models.Model, PermissionModelMixin):
+    """Stock of the household that is promised to a recipe on the shopping list or a meal plan.
+
+    Reservations are created when recipes are added to the shopping list and end when the recipe is finished
+    (``released_at``), when they are released by hand, or when they expire (meal plan day over / 14 days).
+    Free stock = stock - active reservations.
+    """
+    food = models.ForeignKey(Food, on_delete=models.CASCADE, help_text='food whose stock is reserved (the ingredient food or a chosen substitute)')
+    amount = models.DecimalField(default=0, decimal_places=16, max_digits=32)
+    unit = models.ForeignKey(Unit, on_delete=models.SET_NULL, null=True, blank=True)
+    ingredient = models.ForeignKey(Ingredient, on_delete=models.SET_NULL, null=True, blank=True, help_text='ingredient the stock is reserved for')
+    recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE, null=True, blank=True, help_text='recipe the stock is reserved for')
+    list_recipe = models.ForeignKey(ShoppingListRecipe, on_delete=models.SET_NULL, null=True, blank=True, related_name='stock_reservations')
+    mealplan = models.ForeignKey(MealPlan, on_delete=models.CASCADE, null=True, blank=True, related_name='stock_reservations')
+    expires = models.DateField(help_text='the reservation does not count anymore after this day')
+    released_at = models.DateTimeField(null=True, blank=True, help_text='set when the recipe was finished or the reservation was released by hand')
+
+    created_by = models.ForeignKey(User, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    space = models.ForeignKey(Space, on_delete=models.CASCADE)
+    objects = ScopedManager(space='space')
+
+    class Meta:
+        ordering = ('created_at',)
+
+    def __str__(self):
+        return f'{self.amount} {self.unit or ""} {self.food} for {self.recipe}'
+
+
 class ShareLink(ExportModelOperationsMixin('share_link'), models.Model, PermissionModelMixin):
     recipe = models.ForeignKey(Recipe, on_delete=models.CASCADE)
     uuid = models.UUIDField(default=uuid.uuid4)

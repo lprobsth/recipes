@@ -71,7 +71,7 @@ from cookbook.forms import ImportForm, ImportExportBase
 from cookbook.helper import recipe_url_import as helper
 from cookbook.helper.HelperFunctions import str2bool, safe_request
 from cookbook.helper.ai_helper import can_perform_ai_request, AiCallbackHandler, build_ai_request, strip_json_fences
-from cookbook.helper.shopping_allocation_helper import ShoppingAllocation, recipe_items
+from cookbook.helper.shopping_allocation_helper import ShoppingAllocation, create_reservations, recipe_items
 from cookbook.helper.recipe_availability_helper import RecipeAvailability, recipe_availability, visible_recipes
 from cookbook.helper.food_availability_helper import annotate_availability, get_availability, substitute_candidates_q, substitute_rules
 from cookbook.helper.batch_edit_helper import add_to_relation, remove_from_relation, remove_all_from_relation, set_relation
@@ -96,7 +96,7 @@ from cookbook.models import (Automation, BookmarkletImport, ConnectorConfig, Coo
                              ShoppingListRecipe, Space, Step, Storage, Supermarket, SupermarketCategory,
                              SupermarketCategoryRelation, Sync, SyncLog, Unit, UnitConversion,
                              UserFile, UserPreference, UserSpace, ViewLog, RecipeImport, SearchPreference, SearchFields, AiLog, AiProvider, ShoppingList,
-                             InventoryLocation, InventoryEntry, InventoryLog, Household
+                             InventoryLocation, InventoryEntry, InventoryLog, Household, StockReservation
                              )
 from cookbook.provider.dropbox import Dropbox
 from cookbook.provider.local import Local
@@ -133,6 +133,26 @@ from recipes.settings import DRF_THROTTLE_RECIPE_URL_IMPORT, FDC_API_KEY, AI_RAT
 
 DateExample = OpenApiExample('Date Format', value='1972-12-05', request_only=True)
 BeforeDateExample = OpenApiExample('Before Date Format', value='-1972-12-05', request_only=True)
+
+
+def shopping_allocation_for(request, requested, exclude_shopping_list_recipe=None, with_results=False):
+    """Allocation for the requested recipes ([{id, servings, substitutions}]), grouped per recipe id."""
+    recipes = {r.id: r for r in visible_recipes(request, [r['id'] for r in requested])}
+    if len(recipes) != len({r['id'] for r in requested}):
+        raise NotFound(detail=_('Recipe not found.'))
+    items, owners, substitutions = [], [], {}
+    for r in requested:
+        recipe = recipes[r['id']]
+        factor = Decimal(str(r['servings'])) / Decimal(recipe.servings or 1)
+        substitutions.update({s['ingredient_id']: s['food_id'] for s in r.get('substitutions', [])})
+        for item in recipe_items(recipe, factor):
+            items.append(item)
+            owners.append(recipe.id)
+    results = ShoppingAllocation(getattr(request, 'user_space', None), exclude_shopping_list_recipe=exclude_shopping_list_recipe).allocate(items, substitutions)
+    by_recipe = {r['id']: {'recipe_id': r['id'], 'servings': r['servings'], 'ingredients': []} for r in requested}
+    for owner, result in zip(owners, results):
+        by_recipe[owner]['ingredients'].append(result)
+    return (by_recipe, results) if with_results else by_recipe
 
 
 class LoggingMixin(object):
@@ -1978,24 +1998,8 @@ class RecipeViewSet(LoggingMixin, viewsets.ModelViewSet, DeleteRelationMixing):
             raise PermissionDenied(detail='Not available in demo', code=None)
         data = ShoppingPreviewRequestSerializer(data=request.data)
         data.is_valid(raise_exception=True)
-        requested = data.validated_data['recipes']
-        recipes = {r.id: r for r in visible_recipes(request, [r['id'] for r in requested])}
-        if len(recipes) != len({r['id'] for r in requested}):
-            raise NotFound(detail=_('Recipe not found.'))
-
-        items, owners = [], []
-        for r in requested:
-            recipe = recipes[r['id']]
-            factor = Decimal(str(r['servings'])) / Decimal(recipe.servings or 1)
-            for item in recipe_items(recipe, factor):
-                items.append(item)
-                owners.append(recipe.id)
-        results = ShoppingAllocation(getattr(request, 'user_space', None)).allocate(items)
-
-        by_recipe = {r['id']: {'recipe_id': r['id'], 'servings': r['servings'], 'ingredients': []} for r in requested}
-        for owner, result in zip(owners, results):
-            by_recipe[owner]['ingredients'].append(result)
-        return Response(ShoppingPreviewRecipeSerializer(by_recipe.values(), many=True).data)
+        results = shopping_allocation_for(request, data.validated_data['recipes'])
+        return Response(ShoppingPreviewRecipeSerializer(results.values(), many=True).data)
 
     # TODO: refactor API to use post/put/delete or leave as put and change VUE to use list_recipe after creating
     # DRF only allows one action in a decorator action without overriding get_operation_id_base()
@@ -2350,6 +2354,23 @@ class ShoppingListRecipeViewSet(LoggingMixin, viewsets.ModelViewSet):
         return self.queryset.filter(Q(entries__isnull=True)
                                     | Q(entries__created_by=self.request.user)
                                     | Q(entries__created_by__in=household_ids)).distinct().all()
+
+    @extend_schema(request=ShoppingPreviewRequestSerializer, responses=ShoppingPreviewRecipeSerializer(many=True))
+    @decorators.action(detail=True, methods=['POST'], serializer_class=ShoppingPreviewRequestSerializer, pagination_class=None,
+                       permission_classes=[CustomIsUser & CustomTokenHasReadWriteScope])
+    def reserve(self, request, pk):
+        """Reserves the stock that covers the ingredients of this shopping list recipe (own stock and chosen substitutes).
+        Same request as the shopping preview; replaces earlier reservations of this shopping list recipe."""
+        obj = self.get_object()
+        if obj.get_space() != request.space:
+            raise PermissionDenied(detail='You do not have the required permission to perform this action', code=403)
+        data = ShoppingPreviewRequestSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        by_recipe, results = shopping_allocation_for(request, data.validated_data['recipes'], exclude_shopping_list_recipe=obj, with_results=True)
+        StockReservation.objects.filter(list_recipe=obj, released_at__isnull=True).delete()
+        create_reservations(results, user=request.user, space=request.space, recipe=obj.recipe, list_recipe=obj, mealplan=obj.mealplan,
+                            skip_ingredients=set(data.validated_data['skip_ingredients']))
+        return Response(ShoppingPreviewRecipeSerializer(by_recipe.values(), many=True).data)
 
     @decorators.action(detail=True, methods=['POST'], serializer_class=ShoppingListEntryBulkCreateSerializer, permission_classes=[CustomIsUser & CustomTokenHasReadWriteScope])
     def bulk_create_entries(self, request, pk):
