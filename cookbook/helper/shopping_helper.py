@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django.db.models import F, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Coalesce
+from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from cookbook.connectors.connector_manager import ActionType, ConnectorManager
@@ -47,7 +48,7 @@ class RecipeShoppingEditor():
 
         self.mealplan = self._kwargs.get('mealplan', None)
         if type(self.mealplan) in [int, float]:
-            self.mealplan = MealPlan.objects.filter(id=self.mealplan, space=self.space)
+            self.mealplan = MealPlan.objects.filter(id=self.mealplan, space=self.space).first()
         if isinstance(self.mealplan, dict):
             self.mealplan = MealPlan.objects.filter(id=self.mealplan['id'], space=self.space).first()
         self.id = self._kwargs.get('id', None)
@@ -61,7 +62,7 @@ class RecipeShoppingEditor():
 
         self.recipe = getattr(self._shopping_list_recipe, 'recipe', None) or self._kwargs.get('recipe', None) or getattr(self.mealplan, 'recipe', None)
         if type(self.recipe) in [int, float]:
-            self.recipe = Recipe.objects.filter(id=self.recipe, space=self.space)
+            self.recipe = Recipe.objects.filter(id=self.recipe, space=self.space).first()
 
         try:
             self.servings = float(self._kwargs.get('servings', None))
@@ -108,8 +109,19 @@ class RecipeShoppingEditor():
         return self.created_by.userpreference.mealplan_autoexclude_onhand
 
     def create(self, **kwargs):
+        """
+        ingredients: ingredient ids to add (default: all of the recipe, plus related recipes per user preference)
+        consider_stock: True = only the part missing from the household's stock is added and the used stock is reserved
+            (food on hand is skipped); False = full amounts; None (default) = True only without explicit ingredients
+            and with the user preference "exclude food on hand" (previous behaviour)
+        substitutions: {ingredient id: substitute food id} whose free stock may cover the ingredient (with consider_stock)
+        shopping_lists: shopping list ids for the new entries (default: the food's lists)
+        """
         ingredients = kwargs.get('ingredients', None)
-        exclude_onhand = not ingredients and self._exclude_onhand
+        consider_stock = kwargs.get('consider_stock', None)
+        stock_aware = consider_stock if consider_stock is not None else (not ingredients and self._exclude_onhand)
+        substitutions = kwargs.get('substitutions') or {}
+        self._shopping_lists = kwargs.get('shopping_lists', None)
         if servings := kwargs.get('servings', None):
             self.servings = float(servings)
 
@@ -131,36 +143,36 @@ class RecipeShoppingEditor():
 
         self._shopping_list_recipe = ShoppingListRecipe.objects.create(recipe=self.recipe, mealplan=self.mealplan, servings=self.servings, space=self.space, created_by=self.created_by)
 
+        querysets = []
         if ingredients:
-            self._add_ingredients(ingredients=ingredients)
+            querysets.append(Ingredient.objects.filter(id__in=list(ingredients), food__ignore_shopping=False, space=self.space))
+        elif self._include_related:
+            related = self.recipe.get_related_recipes()
+            querysets.append(self.get_recipe_ingredients(self.recipe.id, exclude_onhand=stock_aware).exclude(food__recipe__in=related))
+            for r in related:
+                querysets.append(self.get_recipe_ingredients(r.id, exclude_onhand=stock_aware).exclude(food__recipe__in=related))
         else:
-            querysets = []
-            if self._include_related:
-                related = self.recipe.get_related_recipes()
-                querysets.append(self.get_recipe_ingredients(self.recipe.id, exclude_onhand=exclude_onhand).exclude(food__recipe__in=related))
-                for r in related:
-                    querysets.append(self.get_recipe_ingredients(r.id, exclude_onhand=exclude_onhand).exclude(food__recipe__in=related))
-            else:
-                querysets.append(self.get_recipe_ingredients(self.recipe.id, exclude_onhand=exclude_onhand))
-            # with "exclude food on hand" only the part that isn't in stock yet goes on the list, and the used stock is reserved
-            amounts, allocation = self._stock_aware_amounts(querysets) if exclude_onhand else (None, None)
-            for qs in querysets:
-                self._add_ingredients(qs, amounts=amounts)
-            if allocation:
-                from cookbook.helper.shopping_allocation_helper import create_reservations
-                create_reservations(allocation, user=self.created_by, space=self.space, recipe=self.recipe,
-                                    list_recipe=self._shopping_list_recipe, mealplan=self.mealplan)
+            querysets.append(self.get_recipe_ingredients(self.recipe.id, exclude_onhand=stock_aware))
+
+        # stock-aware: only the part that isn't in stock yet goes on the list, and the used stock (and chosen substitutes) is reserved
+        amounts, allocation = self._stock_aware_amounts(querysets, substitutions) if stock_aware else (None, None)
+        for qs in querysets:
+            self._add_ingredients(qs, amounts=amounts)
+        if allocation:
+            from cookbook.helper.shopping_allocation_helper import create_reservations
+            create_reservations(allocation, user=self.created_by, space=self.space, recipe=self.recipe,
+                                list_recipe=self._shopping_list_recipe, mealplan=self.mealplan)
 
         return True
 
-    def _stock_aware_amounts(self, querysets):
+    def _stock_aware_amounts(self, querysets, substitutions=None):
         """({ingredient id: amount to buy, or None to skip}, allocation results) from the shared stock allocation (see shopping_allocation_helper)."""
         from cookbook.helper.shopping_allocation_helper import ENOUGH, IGNORED, ONHAND, ShoppingAllocation
 
         factor = self._servings_factor
         items = [(i, factor) for qs in querysets for i in qs.select_related('food', 'food__space', 'unit') if i.food]
         owner_user_space = self.created_by.userspace_set.filter(space=self.space).first()
-        results = ShoppingAllocation(owner_user_space, exclude_shopping_list_recipe=self._shopping_list_recipe).allocate(items)
+        results = ShoppingAllocation(owner_user_space, exclude_shopping_list_recipe=self._shopping_list_recipe).allocate(items, substitutions)
         return {r['ingredient_id']: (None if r['status'] in (ENOUGH, ONHAND, IGNORED) else r['to_buy_amount']) for r in results}, results
 
     def add(self, **kwargs):
@@ -198,7 +210,14 @@ class RecipeShoppingEditor():
 
     def delete(self, **kwargs):
         try:
-            self._shopping_list_recipe.delete()
+            # removing a recipe before it was bought frees its reserved stock; once everything is checked (bought),
+            # the stock stays reserved for cooking until the recipe is finished or the reservation expires
+            from cookbook.models import StockReservation
+            slr = self._shopping_list_recipe
+            entries = slr.entries.all()
+            if not entries.exists() or entries.filter(checked=False).exists():
+                StockReservation.objects.filter(list_recipe=slr, released_at__isnull=True).update(released_at=timezone.now())
+            slr.delete()
             return True
         except BaseException:
             return False
@@ -233,7 +252,9 @@ class RecipeShoppingEditor():
         ShoppingListEntry.objects.bulk_create(entries)
         ConnectorManager.add_work(ActionType.CREATED, *entries)
         for e in entries:
-            if e.food.shopping_lists.count() > 0:
+            if getattr(self, '_shopping_lists', None) is not None:
+                e.shopping_lists.set(self._shopping_lists)
+            elif e.food.shopping_lists.count() > 0:
                 e.shopping_lists.set(e.food.shopping_lists.all())
 
     # deletes shopping list entries not in ingredients list

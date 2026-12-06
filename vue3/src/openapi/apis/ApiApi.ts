@@ -188,6 +188,7 @@ import type {
   RecipeFromSourceResponse,
   RecipeImage,
   RecipeImport,
+  RecipeShoppingResponse,
   RecipeShoppingUpdate,
   RecipeSimple,
   SearchFields,
@@ -552,6 +553,8 @@ import {
     RecipeAvailabilityOverviewToJSON,
     RecipeAvailabilityToJSON,
     RecipeFromJSON,
+    RecipeShoppingResponseFromJSON,
+    RecipeShoppingResponseToJSON,
     RecipeToJSON,
     RecipeBatchUpdateFromJSON,
     RecipeBatchUpdateToJSON,
@@ -18380,9 +18383,9 @@ export class ApiApi extends runtime.BaseAPI {
     }
 
     /**
-     * logs request counts to redis cache total/per user/
+     * Add the recipe to the shopping list (or update / delete an existing shopping list recipe). consider_stock: true = only the part missing from the household\'s stock is added and that stock is reserved; false = full amounts; omitted = previous behaviour (stock-aware only without ingredients and with the user preference \"exclude food on hand\"). shopping_lists: lists for the new entries. substitutions: chosen substitutes.
      */
-    async apiRecipeShoppingUpdateRaw(requestParameters: ApiRecipeShoppingUpdateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RecipeShoppingUpdate>> {
+    async apiRecipeShoppingUpdateRaw(requestParameters: ApiRecipeShoppingUpdateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RecipeShoppingResponse>> {
         if (requestParameters['id'] == null) {
             throw new runtime.RequiredError(
                 'id',
@@ -18419,13 +18422,13 @@ export class ApiApi extends runtime.BaseAPI {
             body: RecipeShoppingUpdateToJSON(requestParameters['recipeShoppingUpdate']),
         }, initOverrides);
 
-        return new runtime.JSONApiResponse(response, (jsonValue) => RecipeShoppingUpdateFromJSON(jsonValue));
+        return new runtime.JSONApiResponse(response, (jsonValue) => RecipeShoppingResponseFromJSON(jsonValue));
     }
 
     /**
-     * logs request counts to redis cache total/per user/
+     * Add the recipe to the shopping list (or update / delete an existing shopping list recipe). consider_stock: true = only the part missing from the household\'s stock is added and that stock is reserved; false = full amounts; omitted = previous behaviour (stock-aware only without ingredients and with the user preference \"exclude food on hand\"). shopping_lists: lists for the new entries. substitutions: chosen substitutes.
      */
-    async apiRecipeShoppingUpdate(requestParameters: ApiRecipeShoppingUpdateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RecipeShoppingUpdate> {
+    async apiRecipeShoppingUpdate(requestParameters: ApiRecipeShoppingUpdateRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RecipeShoppingResponse> {
         const response = await this.apiRecipeShoppingUpdateRaw(requestParameters, initOverrides);
         return await response.value();
     }

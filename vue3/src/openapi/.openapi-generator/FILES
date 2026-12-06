@@ -211,6 +211,7 @@ models/RecipeFromSourceResponse.ts
 models/RecipeImage.ts
 models/RecipeImport.ts
 models/RecipeOverview.ts
+models/RecipeShoppingResponse.ts
 models/RecipeShoppingUpdate.ts
 models/RecipeSimple.ts
 models/RulesEnum.ts

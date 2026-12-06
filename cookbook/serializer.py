@@ -2445,6 +2445,8 @@ class ServerSettingsSerializer(serializers.Serializer):
     force_theme_from_space = serializers.IntegerField()
     enable_signup = serializers.BooleanField()
     socialaccount_only = serializers.BooleanField()
+    features = serializers.ListField(child=serializers.CharField(), default=list,
+                                     help_text='features of this server beyond upstream Tandoor (fork), see cookbook/helper/fork_features.py')
 
     logo_color_32 = serializers.ImageField(default=None)
     logo_color_128 = serializers.CharField(default=None)
@@ -2566,10 +2568,23 @@ class RecipeShoppingUpdateSerializer(serializers.ModelSerializer):
         "List of ingredient IDs from the recipe to add, if not provided all ingredients will be added.")))
     servings = serializers.IntegerField(default=1, write_only=True, allow_null=True, required=False, help_text=_(
         "Providing a list_recipe ID and servings of 0 will delete that shopping list."))
+    mealplan = serializers.IntegerField(write_only=True, allow_null=True, required=False, help_text=_("Meal plan to link the entries to"))
+    consider_stock = serializers.BooleanField(write_only=True, allow_null=True, required=False, default=None, help_text=_(
+        "true: only add what is missing from the household's stock and reserve the used stock; false: full amounts; "
+        "omitted: stock-aware only without ingredients and with the user preference 'exclude food on hand'."))
+    shopping_lists = serializers.ListField(child=serializers.IntegerField(), write_only=True, required=False, allow_null=True, help_text=_(
+        "Shopping list ids for the new entries (default: the food's lists)."))
+    substitutions = ShoppingSubstitutionSerializer(many=True, write_only=True, required=False, help_text=_(
+        "Chosen substitutes whose free stock may cover an ingredient (with consider_stock)."))
 
     class Meta:
         model = Recipe
-        fields = ['id', 'list_recipe', 'ingredients', 'servings', ]
+        fields = ['id', 'list_recipe', 'ingredients', 'servings', 'mealplan', 'consider_stock', 'shopping_lists', 'substitutions', ]
+
+
+class RecipeShoppingResponseSerializer(serializers.Serializer):
+    msg = serializers.CharField()
+    list_recipe = serializers.IntegerField(allow_null=True, help_text='id of the created or updated shopping list recipe')
 
 
 class FoodShoppingUpdateSerializer(serializers.ModelSerializer):

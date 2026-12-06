@@ -13,6 +13,14 @@
  */
 
 import { mapValues } from '../runtime';
+import type { ShoppingSubstitution } from './ShoppingSubstitution';
+import {
+    ShoppingSubstitutionFromJSON,
+    ShoppingSubstitutionFromJSONTyped,
+    ShoppingSubstitutionToJSON,
+    ShoppingSubstitutionToJSONTyped,
+} from './ShoppingSubstitution';
+
 /**
  * 
  * @export
@@ -43,6 +51,30 @@ export interface RecipeShoppingUpdate {
      * @memberof RecipeShoppingUpdate
      */
     servings?: number | null;
+    /**
+     * Meal plan to link the entries to
+     * @type {number}
+     * @memberof RecipeShoppingUpdate
+     */
+    mealplan?: number | null;
+    /**
+     * true: only add what is missing from the household's stock and reserve the used stock; false: full amounts; omitted: stock-aware only without ingredients and with the user preference 'exclude food on hand'.
+     * @type {boolean}
+     * @memberof RecipeShoppingUpdate
+     */
+    considerStock?: boolean | null;
+    /**
+     * Shopping list ids for the new entries (default: the food's lists).
+     * @type {Array<number>}
+     * @memberof RecipeShoppingUpdate
+     */
+    shoppingLists?: Array<number> | null;
+    /**
+     * Chosen substitutes whose free stock may cover an ingredient (with consider_stock).
+     * @type {Array<ShoppingSubstitution>}
+     * @memberof RecipeShoppingUpdate
+     */
+    substitutions?: Array<ShoppingSubstitution>;
 }
 
 /**
@@ -67,6 +99,10 @@ export function RecipeShoppingUpdateFromJSONTyped(json: any, ignoreDiscriminator
         'listRecipe': json['list_recipe'] == null ? undefined : json['list_recipe'],
         'ingredients': json['ingredients'],
         'servings': json['servings'] == null ? undefined : json['servings'],
+        'mealplan': json['mealplan'] == null ? undefined : json['mealplan'],
+        'considerStock': json['consider_stock'] == null ? undefined : json['consider_stock'],
+        'shoppingLists': json['shopping_lists'] == null ? undefined : json['shopping_lists'],
+        'substitutions': json['substitutions'] == null ? undefined : ((json['substitutions'] as Array<any>).map(ShoppingSubstitutionFromJSON)),
     };
 }
 
@@ -85,6 +121,10 @@ export function RecipeShoppingUpdateToJSONTyped(value?: RecipeShoppingUpdate | n
         'list_recipe': value['listRecipe'],
         'ingredients': value['ingredients'],
         'servings': value['servings'],
+        'mealplan': value['mealplan'],
+        'consider_stock': value['considerStock'],
+        'shopping_lists': value['shoppingLists'],
+        'substitutions': value['substitutions'] == null ? undefined : ((value['substitutions'] as Array<any>).map(ShoppingSubstitutionToJSON)),
     };
 }
 

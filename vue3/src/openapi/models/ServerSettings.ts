@@ -98,6 +98,12 @@ export interface ServerSettings {
      */
     socialaccountOnly: boolean;
     /**
+     * features of this server beyond upstream Tandoor (fork), see cookbook/helper/fork_features.py
+     * @type {Array<string>}
+     * @memberof ServerSettings
+     */
+    features?: Array<string>;
+    /**
      * 
      * @type {string}
      * @memberof ServerSettings
@@ -202,6 +208,7 @@ export function ServerSettingsFromJSONTyped(json: any, ignoreDiscriminator: bool
         'forceThemeFromSpace': json['force_theme_from_space'],
         'enableSignup': json['enable_signup'],
         'socialaccountOnly': json['socialaccount_only'],
+        'features': json['features'] == null ? undefined : json['features'],
         'logoColor32': json['logo_color_32'] == null ? undefined : json['logo_color_32'],
         'logoColor128': json['logo_color_128'] == null ? undefined : json['logo_color_128'],
         'logoColor144': json['logo_color_144'] == null ? undefined : json['logo_color_144'],
@@ -239,6 +246,7 @@ export function ServerSettingsToJSONTyped(value?: ServerSettings | null, ignoreD
         'force_theme_from_space': value['forceThemeFromSpace'],
         'enable_signup': value['enableSignup'],
         'socialaccount_only': value['socialaccountOnly'],
+        'features': value['features'],
         'logo_color_32': value['logoColor32'],
         'logo_color_128': value['logoColor128'],
         'logo_color_144': value['logoColor144'],

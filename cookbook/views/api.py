@@ -73,6 +73,7 @@ from cookbook.helper.HelperFunctions import str2bool, safe_request
 from cookbook.helper.ai_helper import can_perform_ai_request, AiCallbackHandler, build_ai_request, strip_json_fences
 from cookbook.helper.shopping_allocation_helper import ShoppingAllocation, active_reservations, create_reservations, recipe_items
 from cookbook.helper.finish_cooking_helper import FinishCooking
+from cookbook.helper.fork_features import FORK_FEATURES
 from cookbook.helper.recipe_availability_helper import RecipeAvailability, recipe_availability, visible_recipes
 from cookbook.helper.food_availability_helper import annotate_availability, get_availability, substitute_candidates_q, substitute_rules
 from cookbook.helper.batch_edit_helper import add_to_relation, remove_from_relation, remove_all_from_relation, set_relation
@@ -106,7 +107,7 @@ from cookbook.serializer import (AccessTokenSerializer, AutomationSerializer, Au
                                  BookmarkletImportListSerializer, BookmarkletImportSerializer,
                                  CookLogSerializer, CustomFilterSerializer,
                                  ExportLogSerializer, FoodInheritFieldSerializer, FoodSerializer,
-                                 FoodAvailabilitySerializer, FoodShoppingUpdateSerializer, RecipeAvailabilityOverviewSerializer, RecipeAvailabilitySerializer, ShoppingPreviewRecipeSerializer, ShoppingPreviewRequestSerializer, FinishCookingRequestSerializer, FinishCookingResponseSerializer, StockReservationSerializer, FoodSimpleSerializer, GroupSerializer,
+                                 FoodAvailabilitySerializer, FoodShoppingUpdateSerializer, RecipeAvailabilityOverviewSerializer, RecipeAvailabilitySerializer, ShoppingPreviewRecipeSerializer, ShoppingPreviewRequestSerializer, FinishCookingRequestSerializer, FinishCookingResponseSerializer, StockReservationSerializer, RecipeShoppingResponseSerializer, FoodSimpleSerializer, GroupSerializer,
                                  ImportLogSerializer, IngredientSerializer, IngredientSimpleSerializer,
                                  InviteLinkSerializer, KeywordSerializer, MealPlanSerializer, MealTypeSerializer,
                                  PropertySerializer, PropertyTypeSerializer,
@@ -2026,19 +2027,40 @@ class RecipeViewSet(LoggingMixin, viewsets.ModelViewSet, DeleteRelationMixing):
 
     # TODO: refactor API to use post/put/delete or leave as put and change VUE to use list_recipe after creating
     # DRF only allows one action in a decorator action without overriding get_operation_id_base()
+    @extend_schema(request=RecipeShoppingUpdateSerializer, responses=RecipeShoppingResponseSerializer)
     @decorators.action(detail=True, methods=['PUT'], serializer_class=RecipeShoppingUpdateSerializer, )
     def shopping(self, request, pk):
+        """Add the recipe to the shopping list (or update / delete an existing shopping list recipe).
+        consider_stock: true = only the part missing from the household's stock is added and that stock is reserved;
+        false = full amounts; omitted = previous behaviour (stock-aware only without ingredients and with the user
+        preference "exclude food on hand"). shopping_lists: lists for the new entries. substitutions: chosen substitutes."""
         if self.request.space.demo:
             raise PermissionDenied(detail='Not available in demo', code=None)
         obj = self.get_object()
 
-        ingredients = Ingredient.objects.filter(id__in=request.data.get('ingredients', None)).filter(
+        requested_ingredients = request.data.get('ingredients', None) or []
+        ingredients = list(Ingredient.objects.filter(id__in=requested_ingredients).filter(
             Q(step__recipe__private=False) | (
-                        Q(step__recipe__private=True) & (Q(step__recipe__created_by=self.request.user) | Q(step__recipe__shared=self.request.user)))).values_list('id', flat=True)
+                        Q(step__recipe__private=True) & (Q(step__recipe__created_by=self.request.user) | Q(step__recipe__shared=self.request.user)))).values_list('id', flat=True))
 
         servings = request.data.get('servings', None)
         list_recipe = request.data.get('list_recipe', None)
         mealplan = request.data.get('mealplan', None)
+        consider_stock = request.data.get('consider_stock', None)
+        if consider_stock is not None and not isinstance(consider_stock, bool):
+            raise DRFValidationError({'consider_stock': _('Must be true, false or omitted.')})
+        shopping_lists = request.data.get('shopping_lists', None)
+        if shopping_lists is not None:
+            if not isinstance(shopping_lists, list) or not all(isinstance(i, int) for i in shopping_lists):
+                raise DRFValidationError({'shopping_lists': _('List of shopping list ids expected.')})
+            shopping_lists = list(ShoppingList.objects.filter(space=request.space, id__in=shopping_lists))
+        substitutions = {}
+        for sub in request.data.get('substitutions', None) or []:
+            if not isinstance(sub, dict) or not isinstance(sub.get('ingredient_id'), int) or not isinstance(sub.get('food_id'), int):
+                raise DRFValidationError({'substitutions': _('List of {ingredient_id, food_id} expected.')})
+            if Food.objects.filter(space=request.space, id=sub['food_id']).exists():
+                substitutions[sub['ingredient_id']] = sub['food_id']
+
         SLR = RecipeShoppingEditor(request, id=list_recipe, recipe=obj, mealplan=mealplan,
                                    servings=servings)
 
@@ -2047,13 +2069,15 @@ class RecipeViewSet(LoggingMixin, viewsets.ModelViewSet, DeleteRelationMixing):
         elif list_recipe:
             result = SLR.edit(servings=servings, ingredients=ingredients)
         else:
-            result = SLR.create(servings=servings, ingredients=ingredients)
+            result = SLR.create(servings=servings, ingredients=ingredients, consider_stock=consider_stock, substitutions=substitutions,
+                                shopping_lists=shopping_lists)
 
         if not result:
             content = {'msg': ('An error occurred')}
             http_status = status.HTTP_500_INTERNAL_SERVER_ERROR
         else:
-            content = {'msg': _(f'{obj.name} was added to the shopping list.')}
+            content = {'msg': _(f'{obj.name} was added to the shopping list.'),
+                       'list_recipe': getattr(SLR._shopping_list_recipe, 'id', None) if not (servings and servings <= 0) else None}
             http_status = status.HTTP_200_OK
 
         return Response(content, status=http_status)
@@ -3496,6 +3520,7 @@ class ServerSettingsViewSet(viewsets.GenericViewSet):
         s['force_theme_from_space'] = settings.FORCE_THEME_FROM_SPACE
         s['enable_signup'] = settings.ENABLE_SIGNUP
         s['socialaccount_only'] = settings.SOCIALACCOUNT_ONLY
+        s['features'] = list(FORK_FEATURES)
 
         # include the settings handled by the space
         space = None

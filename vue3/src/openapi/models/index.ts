@@ -210,6 +210,7 @@ export * from './RecipeFromSourceResponse';
 export * from './RecipeImage';
 export * from './RecipeImport';
 export * from './RecipeOverview';
+export * from './RecipeShoppingResponse';
 export * from './RecipeShoppingUpdate';
 export * from './RecipeSimple';
 export * from './RulesEnum';
