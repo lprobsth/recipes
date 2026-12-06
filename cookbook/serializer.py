@@ -1902,11 +1902,26 @@ class MealPlanSerializer(SpacedModelSerializer, WritableNestedModelSerializer, V
         return mealplan
 
     def update(self, obj, validated_data):
-        if sr := ShoppingListRecipe.objects.filter(mealplan=obj.id).first():
-            SLR = RecipeShoppingEditor(self.context['request'], user=obj.created_by, space=obj.space, id=sr.id)
-            SLR.edit(mealplan=obj, servings=validated_data['servings'])
+        old_recipe_id = obj.recipe_id
+        shopping = list(ShoppingListRecipe.objects.filter(mealplan=obj.id))
+        mealplan = super().update(obj, validated_data)
 
-        return super().update(obj, validated_data)
+        if mealplan.recipe_id != old_recipe_id:
+            # the old recipe's ingredients must not stay on the shopping list: remove what isn't bought yet (checked entries
+            # stay), release its reservations, and put the new recipe on the list if the meal plan was on it
+            for slr in shopping:
+                slr.entries.filter(checked=False).delete()
+                if not slr.entries.exists():
+                    slr.delete()
+            StockReservation.objects.filter(mealplan=mealplan, released_at__isnull=True).update(released_at=timezone.now())
+            if shopping and mealplan.recipe is not None:
+                SLR = RecipeShoppingEditor(self.context['request'], user=mealplan.created_by, space=mealplan.space)
+                SLR.create(mealplan=mealplan, servings=mealplan.servings)
+        elif shopping and 'servings' in validated_data:
+            SLR = RecipeShoppingEditor(self.context['request'], user=mealplan.created_by, space=mealplan.space, id=shopping[0].id)
+            SLR.edit(mealplan=mealplan, servings=validated_data['servings'])
+
+        return mealplan
 
     class Meta:
         model = MealPlan
